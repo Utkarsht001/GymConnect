@@ -1,9 +1,15 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useCurrency } from '../context/CurrencyContext';
 import { SEO } from '../components/SEO';
-import { MapPin, Phone, Mail, Clock, ShieldCheck, Heart, MessageSquare, Star, ArrowRight, UserCheck, Image as ImageIcon, Calendar } from 'lucide-react';
+import { GymPhotoGallery } from '../components/GymPhotoGallery';
+import {
+  type GymPhotoItem,
+  resolveGymPhotoUrl,
+  buildGoogleMapsFallbackUrl,
+} from '../utils/mediaUrl';
+import { MapPin, Phone, Mail, Clock, ShieldCheck, Heart, MessageSquare, Star, ArrowRight, UserCheck, Calendar, ExternalLink } from 'lucide-react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 
@@ -17,8 +23,14 @@ interface GymDetailsData {
   longitude: number;
   contactNumber: string;
   email: string;
-  logo: string;
-  coverImage: string;
+  logo: string | null;
+  coverImage: string | null;
+  primaryPhoto?: string | null;
+  photoCount?: number;
+  galleryPhotos?: GymPhotoItem[];
+  googlePlaceId?: string | null;
+  googleMapsUri?: string | null;
+  websiteUrl?: string | null;
   openingHours: string;
   freeTrialDays?: number;
   isApproved: boolean;
@@ -31,7 +43,7 @@ interface GymDetailsData {
   owner: { id: string; name: string; avatar: string };
   facilities: Array<{ facility: { id: string; name: string; icon: string } }>;
   plans: Array<{ id: string; name: string; price: number; durationDays: number; description: string; features: string }>;
-  photos: Array<{ id: string; url: string; category: string }>;
+  photos: GymPhotoItem[];
   updates: Array<{ id: string; title: string; description: string; imageUrl: string | null; createdAt: string }>;
   reviews: Array<{ id: string; rating: number; comment: string; ownerReply: string | null; createdAt: string; customer: { id: string; name: string; avatar: string } }>;
 }
@@ -42,12 +54,12 @@ export const GymDetails: React.FC = () => {
   const { user, apiFetch } = useAuth();
   const { formatPrice } = useCurrency();
   const navigate = useNavigate();
+  const location = useLocation();
 
   // States
   const [gym, setGym] = useState<GymDetailsData | null>(null);
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [activePhotoCategory, setActivePhotoCategory] = useState<string>('ALL');
   const [isFavorite, setIsFavorite] = useState(false);
   const [submittingReview, setSubmittingReview] = useState(false);
   const [ratingInput, setRatingInput] = useState(5);
@@ -86,6 +98,15 @@ export const GymDetails: React.FC = () => {
   useEffect(() => {
     fetchGymDetails();
   }, [currentGymId, user]);
+
+  useEffect(() => {
+    if (!loading && gym && location.hash === '#gallery') {
+      const el = document.getElementById('gallery');
+      if (el) {
+        setTimeout(() => el.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
+      }
+    }
+  }, [loading, gym, location.hash]);
 
   // Map drawing
   useEffect(() => {
@@ -214,12 +235,6 @@ export const GymDetails: React.FC = () => {
     }
   };
 
-  const getFilteredPhotos = () => {
-    if (!gym) return [];
-    if (activePhotoCategory === 'ALL') return gym.photos;
-    return gym.photos.filter(p => p.category === activePhotoCategory);
-  };
-
   const getAvgRating = () => {
     if (!gym || gym.reviews.length === 0) return '5.0';
     const sum = gym.reviews.reduce((acc, r) => acc + r.rating, 0);
@@ -269,21 +284,35 @@ export const GymDetails: React.FC = () => {
     );
   }
 
+  const heroImageUrl = resolveGymPhotoUrl(gym.primaryPhoto || gym.coverImage);
+  const galleryPhotosList = gym.galleryPhotos || gym.photos || [];
+  const mapsListingUrl = buildGoogleMapsFallbackUrl(gym);
+  const isOwnerOrAdmin = Boolean(user && (user.role === 'ADMIN' || user.id === gym.owner?.id));
+  const fallbackLogoUrl = `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(gym.name)}`;
+
   return (
     <div className="gym-details-page">
       <SEO 
         title={`${gym.name} - Facilities, Membership Plans & Reviews`}
-        description={`Explore ${gym.name} in ${gym.city}. View membership plans starting from ${gym.plans?.[0] ? `₹${gym.plans[0].price}` : '₹999'}, amenities, equipment photos, and member reviews on GymConnect.`}
+        description={`Explore ${gym.name} in ${gym.city}. View membership plans starting from ${gym.plans?.[0] ? `₹${gym.plans[0].price}` : '₹999'}, amenities, real gym photos, and member reviews on GymConnect.`}
         canonicalPath={`/gyms/${currentGymId}`}
       />
 
-      {/* 1. COVER HERO HEADER */}
-      <section className="gym-hero-header" style={{ backgroundImage: `url(${gym.coverImage || 'https://images.unsplash.com/photo-1534438327276-14e5300c3a48?auto=format&fit=crop&w=1200&q=80'})` }} aria-label={`${gym.name} Cover Banner`}>
+      {/* 1. COVER HERO HEADER (Authentic photo when available, neutral gradient fallback otherwise) */}
+      <section
+        className="gym-hero-header"
+        style={{
+          backgroundImage: heroImageUrl
+            ? `url(${heroImageUrl})`
+            : 'linear-gradient(135deg, #0b0d10 0%, #0f1c24 55%, #091318 100%)',
+        }}
+        aria-label={`${gym.name} Cover Banner`}
+      >
         <div className="hero-overlay" aria-hidden="true"></div>
         <div className="container gym-header-container">
           <div className="header-info-block">
             <img 
-              src={gym.logo || 'https://images.unsplash.com/photo-1517838277536-f5f99be501cd?auto=format&fit=crop&w=120&q=75'} 
+              src={resolveGymPhotoUrl(gym.logo) || fallbackLogoUrl} 
               alt={`${gym.name} official logo`} 
               className="gym-detail-logo" 
               width={64}
@@ -331,6 +360,20 @@ export const GymDetails: React.FC = () => {
             <p className="about-text-content">{gym.description}</p>
           </section>
 
+          {/* Section: Authentic Multi-Photo Carousel & Lightbox (Visible to all visitors) */}
+          <GymPhotoGallery
+            gymId={gym.id}
+            gymName={gym.name}
+            gymAddress={gym.address}
+            gymCity={gym.city}
+            photos={galleryPhotosList}
+            googleMapsUri={mapsListingUrl}
+            googlePlaceId={gym.googlePlaceId}
+            websiteUrl={gym.websiteUrl}
+            isOwnerOrAdmin={isOwnerOrAdmin}
+            onManagePhotosClick={() => navigate('/dashboard/owner?tab=photos')}
+          />
+
           {/* GATED ACCESS CALL-TO-ACTION FOR UNAUTHENTICATED VISITORS */}
           {!user ? (
             <section className="details-card-panel glass-panel text-center" style={{ padding: '3rem 2rem', borderRadius: '16px', border: '1px solid rgba(0,255,204,0.3)', background: 'linear-gradient(135deg, rgba(0,255,204,0.06) 0%, rgba(15,23,42,0.85) 100%)' }}>
@@ -341,15 +384,12 @@ export const GymDetails: React.FC = () => {
 
                 <h2 style={{ fontSize: '1.8rem', marginBottom: '0.5rem' }} className="glow-text">Sign In to Unlock Full Gym Profile</h2>
                 <p className="text-secondary" style={{ fontSize: '0.9rem', marginBottom: '1.5rem', lineHeight: '1.6' }}>
-                  Create a free account or sign in to view full membership packages, photo gallery, customer reviews, gym updates, and connect with the owner.
+                  Create a free account or sign in to view full membership packages, customer reviews, gym updates, and connect with the owner.
                 </p>
 
                 <div className="glass-card" style={{ padding: '1.25rem', borderRadius: '12px', textAlign: 'left', marginBottom: '2rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', fontSize: '0.85rem' }}>
                     <span style={{ color: '#00ffcc' }}>💳</span> <b>Membership Plans & Pricing</b> (Monthly, Quarterly, Annual Tiers)
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', fontSize: '0.85rem' }}>
-                    <span style={{ color: '#00ffcc' }}>📷</span> <b>HD Photo Gallery</b> (Interior, Exterior, Equipment Photos)
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', fontSize: '0.85rem' }}>
                     <span style={{ color: '#00ffcc' }}>⭐</span> <b>Verified Customer Reviews & Ratings</b>
@@ -373,45 +413,6 @@ export const GymDetails: React.FC = () => {
             </section>
           ) : (
             <>
-
-          {/* Section: Gallery */}
-          <section className="details-card-panel glass-panel">
-            <div className="flex-header-row">
-              <h2>Photo Gallery</h2>
-              <div className="category-tabs">
-                {['ALL', 'INTERIOR', 'EXTERIOR', 'EQUIPMENT', 'OTHER'].map(cat => (
-                  <button 
-                    key={cat} 
-                    onClick={() => setActivePhotoCategory(cat)}
-                    className={`tab-btn ${activePhotoCategory === cat ? 'active' : ''}`}
-                  >
-                    {cat}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {getFilteredPhotos().length === 0 ? (
-              <div className="empty-gallery flex-center">
-                <ImageIcon size={32} className="text-muted" />
-                <p>No photos listed in this category.</p>
-              </div>
-            ) : (
-              <div className="gallery-grid">
-                {getFilteredPhotos().map(pic => (
-                  <div key={pic.id} className="gallery-img-wrapper">
-                    <img 
-                      src={pic.url} 
-                      alt={`${gym.name} ${pic.category.toLowerCase()} photo`} 
-                      loading="lazy"
-                      decoding="async"
-                    />
-                    <span className="gallery-category-badge">{pic.category}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
 
           {/* Section: Facilities */}
           <section className="details-card-panel glass-panel">
@@ -679,14 +680,25 @@ export const GymDetails: React.FC = () => {
             <div className="sidebar-map-wrapper">
               <div ref={mapRef} id="leaflet-map-detail" className="leaflet-map-element"></div>
             </div>
-            <a 
-              href={`https://www.openstreetmap.org/?mlat=${gym.latitude}&mlon=${gym.longitude}#map=16/${gym.latitude}/${gym.longitude}`} 
-              target="_blank" 
-              rel="noreferrer" 
-              className="btn-secondary map-directions-btn"
-            >
-              Get Directions on Map
-            </a>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+              <a 
+                href={`https://www.openstreetmap.org/?mlat=${gym.latitude}&mlon=${gym.longitude}#map=16/${gym.latitude}/${gym.longitude}`} 
+                target="_blank" 
+                rel="noopener noreferrer" 
+                className="btn-secondary map-directions-btn"
+              >
+                Get Directions on OpenStreetMap
+              </a>
+              <a 
+                href={mapsListingUrl}
+                target="_blank" 
+                rel="noopener noreferrer" 
+                className="btn-secondary map-directions-btn"
+                style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem' }}
+              >
+                View Google Maps Listing <ExternalLink size={14} aria-hidden="true" />
+              </a>
+            </div>
           </div>
         </aside>
       </div>

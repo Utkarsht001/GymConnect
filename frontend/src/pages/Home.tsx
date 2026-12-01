@@ -2,7 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { SEO } from '../components/SEO';
-import { Search, MapPin, Compass, ArrowRight, CreditCard, Sparkles, Award, Dumbbell, Navigation } from 'lucide-react';
+import { resolveGymPhotoUrl, buildGoogleMapsFallbackUrl } from '../utils/mediaUrl';
+import { Search, MapPin, Compass, ArrowRight, CreditCard, Sparkles, Award, Dumbbell, Navigation, Camera, ExternalLink } from 'lucide-react';
 
 interface Gym {
   id: string;
@@ -10,8 +11,12 @@ interface Gym {
   description: string;
   city: string;
   address: string;
-  logo: string;
-  coverImage: string;
+  logo: string | null;
+  coverImage: string | null;
+  primaryPhoto?: string | null;
+  photoCount?: number;
+  googlePlaceId?: string | null;
+  googleMapsUri?: string | null;
   openingHours: string;
   freeTrialDays?: number;
   isApproved: boolean;
@@ -185,27 +190,75 @@ export const Home: React.FC = () => {
           </div>
         ) : (
           <div className="grid-responsive">
-            {gyms.map(gym => (
+            {gyms.map(gym => {
+              const primaryPhotoUrl = resolveGymPhotoUrl(gym.primaryPhoto || gym.coverImage);
+              const photoCount = gym.photoCount ?? (primaryPhotoUrl ? 1 : 0);
+              const mapsUrl = buildGoogleMapsFallbackUrl(gym);
+              const fallbackLogoUrl = `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(gym.name)}`;
+
+              return (
               <article key={gym.id} className="gym-card glass-card">
                 <Link to={`/gyms/${gym.id}`} aria-label={`View details for ${gym.name}`} style={{ display: 'block', textDecoration: 'none' }}>
                   <div className="gym-card-image-wrapper">
-                    <img 
-                      src={gym.coverImage || 'https://images.unsplash.com/photo-1534438327276-14e5300c3a48?auto=format&fit=crop&w=600&q=75'} 
-                      alt={`${gym.name} facility and workout floor`} 
-                      className="gym-card-img" 
-                      loading="lazy"
-                      decoding="async"
-                      width={350}
-                      height={200}
-                    />
+                    {primaryPhotoUrl ? (
+                      <img 
+                        src={primaryPhotoUrl} 
+                        alt={`${gym.name} facility and workout floor`} 
+                        className="gym-card-img" 
+                        loading="lazy"
+                        decoding="async"
+                        width={350}
+                        height={200}
+                      />
+                    ) : (
+                      <div
+                        style={{
+                          width: '100%',
+                          height: '100%',
+                          background: 'radial-gradient(circle at top, rgba(0,255,204,0.08), rgba(11,13,16,0.96))',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: '0.5rem',
+                          color: 'var(--text-secondary)',
+                        }}
+                        role="img"
+                        aria-label={`Photos not available for ${gym.name}`}
+                      >
+                        <Dumbbell size={26} className="text-primary" aria-hidden="true" />
+                        <span style={{ fontSize: '0.75rem', fontWeight: 600 }}>Photos not available</span>
+                      </div>
+                    )}
                     <span className="price-tag">Starts at {getStartingPrice(gym.plans)}/mo</span>
+                    {photoCount > 1 && (
+                      <span
+                        style={{
+                          position: 'absolute',
+                          bottom: '12px',
+                          right: '12px',
+                          background: 'rgba(11,13,16,0.88)',
+                          color: '#fff',
+                          border: '1px solid rgba(255,255,255,0.2)',
+                          padding: '0.25rem 0.55rem',
+                          borderRadius: '6px',
+                          fontSize: '0.7rem',
+                          fontWeight: 700,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '0.3rem',
+                        }}
+                      >
+                        <Camera size={11} aria-hidden="true" /> {photoCount} Photos
+                      </span>
+                    )}
                   </div>
                 </Link>
                 <div className="gym-card-body">
                   <div className="gym-card-header">
                     <Link to={`/gyms/${gym.id}`} aria-label={`${gym.name} logo`} style={{ display: 'flex', textDecoration: 'none', flexShrink: 0 }}>
                       <img 
-                        src={gym.logo || 'https://images.unsplash.com/photo-1517838277536-f5f99be501cd?auto=format&fit=crop&w=100&q=75'} 
+                        src={resolveGymPhotoUrl(gym.logo) || fallbackLogoUrl} 
                         alt={`${gym.name} brand logo`} 
                         className="gym-logo" 
                         loading="lazy"
@@ -227,17 +280,39 @@ export const Home: React.FC = () => {
                   
                   <div className="gym-card-footer">
                     <span className="rating-badge" aria-label={`Rating: ${getAvgRating(gym.reviews)} out of 5 stars`}>★ {getAvgRating(gym.reviews)}</span>
-                    <Link 
-                      to={`/gyms/${gym.id}`} 
-                      className="glow-btn view-gym-btn"
-                      aria-label={`View profile, facilities, and membership plans for ${gym.name}`}
-                    >
-                      View Gym
-                    </Link>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      {photoCount > 0 ? (
+                        <Link
+                          to={`/gyms/${gym.id}#gallery`}
+                          className="btn-secondary"
+                          style={{ padding: '0.4rem 0.7rem', fontSize: '0.75rem', display: 'inline-flex', alignItems: 'center', gap: '0.3rem', textDecoration: 'none' }}
+                        >
+                          <Camera size={13} aria-hidden="true" /> Gallery
+                        </Link>
+                      ) : (
+                        <a
+                          href={mapsUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="btn-secondary"
+                          style={{ padding: '0.4rem 0.7rem', fontSize: '0.75rem', display: 'inline-flex', alignItems: 'center', gap: '0.3rem', textDecoration: 'none' }}
+                        >
+                          Maps <ExternalLink size={11} aria-hidden="true" />
+                        </a>
+                      )}
+                      <Link 
+                        to={`/gyms/${gym.id}`} 
+                        className="glow-btn view-gym-btn"
+                        aria-label={`View profile, facilities, and membership plans for ${gym.name}`}
+                      >
+                        View Gym
+                      </Link>
+                    </div>
                   </div>
                 </div>
               </article>
-            ))}
+              );
+            })}
           </div>
         )}
       </section>

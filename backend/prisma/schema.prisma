@@ -77,6 +77,11 @@ model Gym {
   priorityOrder      Int              @default(0)
   isPromoted         Boolean          @default(false)
 
+  // Google Places & Official Source Metadata (Place IDs may be stored per Google policy; never store ephemeral Google photo URLs)
+  googlePlaceId      String?
+  googleMapsUri      String?
+  websiteUrl         String?
+
   // Relations
   photos               GymPhoto[]
   facilities           GymFacility[]
@@ -96,11 +101,20 @@ model Gym {
 }
 
 model GymPhoto {
-  id        String   @id @default(uuid())
-  gymId     String
-  gym       Gym      @relation(fields: [gymId], references: [id], onDelete: Cascade)
-  url       String
-  category  String   // "INTERIOR", "EXTERIOR", "EQUIPMENT", "OTHER"
+  id              String   @id @default(uuid())
+  gymId           String
+  gym             Gym      @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  url             String
+  category        String   // "EXTERIOR", "WORKOUT_AREA", "EQUIPMENT", "CARDIO", "TRAINING_AREA", "INTERIOR", "OTHER"
+  sourceType      String   @default("OWNER") // "OWNER", "OFFICIAL_WEBSITE", "SOCIAL_MEDIA"
+  caption         String?
+  attributionName String?
+  attributionUri  String?
+  sourceUri       String?
+  displayOrder    Int      @default(0)
+  createdAt       DateTime @default(now())
+
+  @@index([gymId, displayOrder])
 }
 
 model Facility {

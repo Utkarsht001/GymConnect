@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { SEO } from '../components/SEO';
-import { Dumbbell, CreditCard, ShoppingBag, ClipboardList, Settings, Sparkles, MapPin, Trash2, Check, TrendingUp, Users, DollarSign, Calendar, Search, Navigation, Loader2, AlertTriangle, X, MessageSquare } from 'lucide-react';
+import { Dumbbell, CreditCard, ShoppingBag, ClipboardList, Settings, Sparkles, MapPin, Trash2, Check, TrendingUp, Users, DollarSign, Calendar, Search, Navigation, Loader2, AlertTriangle, X, MessageSquare, Camera, ExternalLink } from 'lucide-react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { ImageInput } from '../components/ImageInput';
+import { resolveGymPhotoUrl, formatPhotoCategoryLabel, buildGoogleMapsFallbackUrl } from '../utils/mediaUrl';
 
 // Configure Leaflet default marker icons for Vite
 if (typeof window !== 'undefined') {
@@ -40,6 +41,26 @@ interface Gym {
   bankAccountName?: string;
   bankName?: string;
   paymentQrCode?: string;
+  googlePlaceId?: string | null;
+  googleMapsUri?: string | null;
+  websiteUrl?: string | null;
+  ownerPhotos?: Array<{
+    id: string;
+    url: string;
+    category: string;
+    sourceType?: string;
+    caption?: string | null;
+    attributionName?: string | null;
+  }>;
+  galleryPhotos?: Array<{
+    id: string;
+    url: string;
+    category: string;
+    sourceType?: string;
+    sourceLabel?: string;
+    caption?: string | null;
+    attributionName?: string | null;
+  }>;
   facilities: Array<{ facilityId: string }>;
   plans: Array<{ id: string; name: string; price: number; durationDays: number }>;
 }
@@ -75,9 +96,11 @@ interface Subscription {
 export const DashboardOwner: React.FC = () => {
   const { user, apiFetch, updateUserGym } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
 
   // Active sub-dashboard section
-  const [activeTab, setActiveTab] = useState<'overview' | 'mygym' | 'facilities' | 'plans' | 'products' | 'orders' | 'updates' | 'payout' | 'messages'>('overview');
+  const initialTab = searchParams.get('tab') === 'photos' ? 'photos' : 'overview';
+  const [activeTab, setActiveTab] = useState<'overview' | 'mygym' | 'photos' | 'facilities' | 'plans' | 'products' | 'orders' | 'updates' | 'payout' | 'messages'>(initialTab);
 
   // Dashboard records
   const [gym, setGym] = useState<Gym | null>(null);
@@ -141,6 +164,18 @@ export const DashboardOwner: React.FC = () => {
   const [updateTitle, setUpdateTitle] = useState('');
   const [updateDesc, setUpdateDesc] = useState('');
   const [updateImage, setUpdateImage] = useState('');
+
+  // Form states: Photo Gallery & Google Place ID
+  const [newPhotoUrl, setNewPhotoUrl] = useState('');
+  const [newPhotoCategory, setNewPhotoCategory] = useState('EXTERIOR');
+  const [newPhotoCaption, setNewPhotoCaption] = useState('');
+  const [newPhotoSourceType, setNewPhotoSourceType] = useState<'OWNER' | 'OFFICIAL_WEBSITE' | 'SOCIAL_MEDIA'>('OWNER');
+  const [newPhotoAttribution, setNewPhotoAttribution] = useState('');
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [googlePlaceIdInput, setGooglePlaceIdInput] = useState('');
+  const [googleMapsUriInput, setGoogleMapsUriInput] = useState('');
+  const [websiteUrlInput, setWebsiteUrlInput] = useState('');
+  const [savingPlaceInfo, setSavingPlaceInfo] = useState(false);
 
   // Map search & Geolocation states
   const [mapSearchQuery, setMapSearchQuery] = useState('');
@@ -286,6 +321,11 @@ export const DashboardOwner: React.FC = () => {
           setBankName(gymData.bankName || '');
           setPaymentQrCode(gymData.paymentQrCode || '');
 
+          // Google Place & Official Website fields initialization
+          setGooglePlaceIdInput(gymData.googlePlaceId || '');
+          setGoogleMapsUriInput(gymData.googleMapsUri || '');
+          setWebsiteUrlInput(gymData.websiteUrl || '');
+
           // Selected facilities mapping
           if (Array.isArray(gymData.facilities)) {
             setSelectedFacilities(gymData.facilities.map((gf: any) => gf.facilityId));
@@ -320,6 +360,67 @@ export const DashboardOwner: React.FC = () => {
       console.error('Failed to load owner dashboard details');
     } finally {
       setLoading(false);
+    }
+  };
+
+  // Photo Gallery Handlers
+  const handleAddGymPhoto = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!gym || !newPhotoUrl.trim()) return;
+    setUploadingPhoto(true);
+    try {
+      await apiFetch(`/api/gyms/${gym.id}/photos`, {
+        method: 'POST',
+        body: JSON.stringify({
+          url: newPhotoUrl.trim(),
+          category: newPhotoCategory,
+          caption: newPhotoCaption.trim() || undefined,
+          sourceType: newPhotoSourceType,
+          attributionName: newPhotoAttribution.trim() || undefined,
+        }),
+      });
+      setNewPhotoUrl('');
+      setNewPhotoCaption('');
+      setNewPhotoAttribution('');
+      await fetchDashboardData();
+      alert('Photograph added to your gym gallery!');
+    } catch (err: any) {
+      alert(err.message || 'Failed to upload photograph.');
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
+
+  const handleDeleteGymPhoto = async (photoId: string) => {
+    if (!gym) return;
+    if (!window.confirm('Remove this photograph from your gym gallery?')) return;
+    try {
+      await apiFetch(`/api/gyms/${gym.id}/photos/${photoId}`, { method: 'DELETE' });
+      await fetchDashboardData();
+    } catch (err: any) {
+      alert(err.message || 'Failed to delete photograph.');
+    }
+  };
+
+  const handleSavePlaceSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!gym) return;
+    setSavingPlaceInfo(true);
+    try {
+      await apiFetch(`/api/gyms/${gym.id}/place-id`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          googlePlaceId: googlePlaceIdInput.trim() || null,
+          googleMapsUri: googleMapsUriInput.trim() || null,
+          websiteUrl: websiteUrlInput.trim() || null,
+        }),
+      });
+      await fetchDashboardData();
+      alert('Google Place & official website links updated!');
+    } catch (err: any) {
+      alert(err.message || 'Failed to update Google Place links.');
+    } finally {
+      setSavingPlaceInfo(false);
     }
   };
 
@@ -695,6 +796,12 @@ export const DashboardOwner: React.FC = () => {
               className={`sidebar-tab-btn ${activeTab === 'mygym' ? 'active' : ''}`}
             >
               <Settings size={16} /> My Gym Setup
+            </button>
+            <button
+              onClick={() => setActiveTab('photos')}
+              className={`sidebar-tab-btn ${activeTab === 'photos' ? 'active' : ''}`}
+            >
+              <Camera size={16} /> Photo Gallery
             </button>
             <button
               onClick={() => setActiveTab('facilities')}
@@ -1093,6 +1200,205 @@ export const DashboardOwner: React.FC = () => {
                 </button>
               </form>
             </div>
+          )}
+
+          {/* TAB: PHOTO GALLERY MANAGEMENT */}
+          {activeTab === 'photos' && (
+            !gym ? (
+              <div className="dashboard-block-panel glass-panel text-center" style={{ padding: '3.5rem 2rem' }}>
+                <Camera size={52} className="text-primary" style={{ margin: '0 auto 1rem auto' }} />
+                <h2>Gym Profile Setup Required</h2>
+                <p className="text-secondary" style={{ maxWidth: '520px', margin: '0.5rem auto 1.5rem auto', lineHeight: '1.6' }}>
+                  Please register and save your gym profile first in <b>My Gym Setup</b> before uploading real photographs.
+                </p>
+                <button onClick={() => setActiveTab('mygym')} className="glow-btn">
+                  Complete My Gym Setup
+                </button>
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+                <div className="dashboard-block-panel glass-panel">
+                  <h2 className="panel-title">Upload Real Gym Photographs (3–5 Photos Recommended)</h2>
+                  <p className="text-secondary" style={{ marginBottom: '1.25rem', fontSize: '0.88rem' }}>
+                    Upload genuine photos of your exterior, main workout area, exercise equipment, cardio zone, and training area. Duplicate photos are automatically prevented.
+                  </p>
+
+                  <form onSubmit={handleAddGymPhoto} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                    <div className="form-row">
+                      <div className="form-group">
+                        <label>Photo Section Category</label>
+                        <select
+                          value={newPhotoCategory}
+                          onChange={(e) => setNewPhotoCategory(e.target.value)}
+                          className="form-control"
+                        >
+                          <option value="EXTERIOR">1. Gym Exterior</option>
+                          <option value="WORKOUT_AREA">2. Main Workout Area</option>
+                          <option value="EQUIPMENT">3. Exercise Equipment</option>
+                          <option value="CARDIO">4. Cardio Section</option>
+                          <option value="TRAINING_AREA">5. Training Area</option>
+                          <option value="INTERIOR">General Interior</option>
+                          <option value="OTHER">Other Authentic Photo</option>
+                        </select>
+                      </div>
+
+                      <div className="form-group">
+                        <label>Photo Source</label>
+                        <select
+                          value={newPhotoSourceType}
+                          onChange={(e) => setNewPhotoSourceType(e.target.value as any)}
+                          className="form-control"
+                        >
+                          <option value="OWNER">Verified Gym Owner Upload</option>
+                          <option value="OFFICIAL_WEBSITE">Official Gym Website</option>
+                          <option value="SOCIAL_MEDIA">Official Gym Social Media</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="form-group">
+                      <ImageInput
+                        label="Real Gym Photograph"
+                        value={newPhotoUrl}
+                        onChange={(url) => setNewPhotoUrl(url)}
+                        placeholder="Upload real gym photo or paste official website image URL..."
+                        helpText="Only upload photographs that genuinely belong to your gym."
+                      />
+                    </div>
+
+                    <div className="form-row">
+                      <div className="form-group">
+                        <label>Caption (Optional)</label>
+                        <input
+                          type="text"
+                          value={newPhotoCaption}
+                          onChange={(e) => setNewPhotoCaption(e.target.value)}
+                          placeholder="e.g. Free weight bench press zone & squat racks"
+                          className="form-control"
+                        />
+                      </div>
+
+                      <div className="form-group">
+                        <label>Photographer / Credit (Optional)</label>
+                        <input
+                          type="text"
+                          value={newPhotoAttribution}
+                          onChange={(e) => setNewPhotoAttribution(e.target.value)}
+                          placeholder={`e.g. ${gym.name} Official`}
+                          className="form-control"
+                        />
+                      </div>
+                    </div>
+
+                    <button
+                      type="submit"
+                      className="glow-btn"
+                      disabled={uploadingPhoto || !newPhotoUrl.trim()}
+                      style={{ alignSelf: 'flex-start' }}
+                    >
+                      {uploadingPhoto ? 'Uploading Photograph...' : 'Add Photograph to Gallery'}
+                    </button>
+                  </form>
+                </div>
+
+                <div className="dashboard-block-panel glass-panel">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1rem' }}>
+                    <h3 style={{ margin: 0 }}>Current Published Gallery ({gym.galleryPhotos?.length || 0} / 5)</h3>
+                    <a
+                      href={buildGoogleMapsFallbackUrl(gym)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn-secondary"
+                      style={{ fontSize: '0.8rem', display: 'inline-flex', alignItems: 'center', gap: '0.35rem', textDecoration: 'none' }}
+                    >
+                      View Google Maps Listing <ExternalLink size={13} />
+                    </a>
+                  </div>
+
+                  {!gym.galleryPhotos || gym.galleryPhotos.length === 0 ? (
+                    <p className="text-secondary">Photos not available yet. Upload real gym photos above or connect your Google Place ID below.</p>
+                  ) : (
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))', gap: '1rem' }}>
+                      {gym.galleryPhotos.map((photo) => {
+                        const canDeleteDbRow = gym.ownerPhotos?.some((op) => op.id === photo.id);
+                        return (
+                          <div key={photo.id} className="glass-card" style={{ padding: '0.6rem', borderRadius: '10px', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                            <img
+                              src={resolveGymPhotoUrl(photo.url) || ''}
+                              alt={photo.caption || photo.category}
+                              style={{ width: '100%', height: '140px', objectFit: 'cover', borderRadius: '8px' }}
+                            />
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.4rem' }}>
+                              <span style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--primary-color)' }}>
+                                {formatPhotoCategoryLabel(photo.category)}
+                              </span>
+                              {canDeleteDbRow && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteGymPhoto(photo.id)}
+                                  className="btn-secondary"
+                                  style={{ padding: '0.25rem 0.5rem', fontSize: '0.72rem', color: '#ef4444', borderColor: 'rgba(239,68,68,0.4)' }}
+                                  aria-label="Delete photograph"
+                                >
+                                  <Trash2 size={13} />
+                                </button>
+                              )}
+                            </div>
+                            <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                              Source: {photo.sourceLabel || photo.sourceType || 'Owner'}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                <div className="dashboard-block-panel glass-panel">
+                  <h3 style={{ marginTop: 0 }}>Google Business Place ID & Official Links</h3>
+                  <p className="text-secondary" style={{ fontSize: '0.84rem', marginBottom: '1rem' }}>
+                    Link your exact Google Place ID so GymConnect can fetch fresh official Google Maps photographs with required author attribution.
+                  </p>
+                  <form onSubmit={handleSavePlaceSettings} style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
+                    <div className="form-group">
+                      <label>Google Place ID</label>
+                      <input
+                        type="text"
+                        value={googlePlaceIdInput}
+                        onChange={(e) => setGooglePlaceIdInput(e.target.value)}
+                        placeholder="e.g. ChIJ..."
+                        className="form-control"
+                      />
+                    </div>
+                    <div className="form-row">
+                      <div className="form-group">
+                        <label>Google Maps Listing URL</label>
+                        <input
+                          type="url"
+                          value={googleMapsUriInput}
+                          onChange={(e) => setGoogleMapsUriInput(e.target.value)}
+                          placeholder="https://maps.google.com/..."
+                          className="form-control"
+                        />
+                      </div>
+                      <div className="form-group">
+                        <label>Official Website URL</label>
+                        <input
+                          type="url"
+                          value={websiteUrlInput}
+                          onChange={(e) => setWebsiteUrlInput(e.target.value)}
+                          placeholder="https://yourgym.in"
+                          className="form-control"
+                        />
+                      </div>
+                    </div>
+                    <button type="submit" className="btn-secondary" disabled={savingPlaceInfo} style={{ alignSelf: 'flex-start' }}>
+                      {savingPlaceInfo ? 'Saving...' : 'Save Google Place & Website Links'}
+                    </button>
+                  </form>
+                </div>
+              </div>
+            )
           )}
 
           {/* TAB: FACILITIES / AMENITIES */}

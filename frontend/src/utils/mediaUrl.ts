@@ -1,0 +1,78 @@
+export interface PhotoAuthorAttribution {
+  displayName: string;
+  uri?: string | null;
+  photoUri?: string | null;
+}
+
+export interface GymPhotoItem {
+  id: string;
+  url: string;
+  thumbnailUrl?: string;
+  category: string;
+  sourceType?: string;
+  sourceLabel?: string;
+  caption?: string | null;
+  attributionName?: string | null;
+  attributionUri?: string | null;
+  authorAttributions?: PhotoAuthorAttribution[];
+  googleMapsUri?: string | null;
+  widthPx?: number | null;
+  heightPx?: number | null;
+  isAuthentic?: boolean;
+}
+
+export function getBackendBaseUrl(): string {
+  return import.meta.env.VITE_API_URL
+    ? import.meta.env.VITE_API_URL.replace(/\/+$/, '')
+    : (import.meta.env.DEV ? 'http://localhost:5000' : 'https://gym-connect-8xvg.vercel.app');
+}
+
+/**
+ * Resolves photo URLs returned by the backend, ensuring relative backend proxy endpoints
+ * (such as `/api/gyms/place-photo?...`) target the configured API server origin.
+ */
+export function resolveGymPhotoUrl(url?: string | null): string | null {
+  if (!url || typeof url !== 'string') return null;
+  const trimmed = url.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith('/api/')) {
+    return `${getBackendBaseUrl()}${trimmed}`;
+  }
+  return trimmed;
+}
+
+export function buildGoogleMapsFallbackUrl(gym: {
+  name?: string;
+  address?: string;
+  city?: string;
+  googleMapsUri?: string | null;
+  googlePlaceId?: string | null;
+}): string {
+  if (gym.googleMapsUri) return gym.googleMapsUri;
+  if (gym.googlePlaceId) {
+    return `https://www.google.com/maps/place/?q=place_id:${encodeURIComponent(gym.googlePlaceId)}`;
+  }
+  const query = [gym.name, gym.address, gym.city].filter(Boolean).join(', ');
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query || 'Gym Jaipur')}`;
+}
+
+export function formatPhotoCategoryLabel(category?: string): string {
+  switch ((category || '').toUpperCase()) {
+    case 'EXTERIOR':
+      return 'Gym Exterior';
+    case 'WORKOUT_AREA':
+      return 'Workout Area';
+    case 'EQUIPMENT':
+      return 'Equipment';
+    case 'CARDIO':
+      return 'Cardio Section';
+    case 'TRAINING_AREA':
+      return 'Training Area';
+    case 'INTERIOR':
+      return 'Interior';
+    case 'GOOGLE_MAPS':
+      return 'Google Maps Photo';
+    default:
+      return 'Facility Photo';
+  }
+}

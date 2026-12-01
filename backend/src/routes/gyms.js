@@ -2,6 +2,14 @@ import express from 'express';
 import prisma from '../prisma.js';
 import jwt from 'jsonwebtoken';
 import { verifyToken, requireRole, requireOwnerOfGym, getJwtSecret } from '../middleware/auth.js';
+import {
+  buildUnifiedGymGallery,
+  fetchFreshPlacesDataForGym,
+  invalidatePlacePhotosCache,
+  isPlacesApiConfigured,
+  resolvePlacePhotoMediaUri,
+  PHOTO_CATEGORY_PRIORITY,
+} from '../services/googlePlacesService.js';
 
 const router = express.Router();
 
@@ -21,10 +29,24 @@ export function invalidateGymsCache(gymId = null) {
   gymsCache.facilitiesExpiresAt = 0;
   if (gymId) {
     gymsCache.gymDetails.delete(gymId);
+    invalidatePlacePhotosCache(gymId);
   } else {
     gymsCache.gymDetails.clear();
+    invalidatePlacePhotosCache();
   }
 }
+
+// GET /api/gyms/place-photo - Secure backend proxy for Google Places (New) photo media
+// Prevents exposing GOOGLE_PLACES_API_KEY in frontend code and fetches fresh CDN URLs on demand.
+router.get('/place-photo', async (req, res) => {
+  const { name, maxWidthPx } = req.query;
+  const result = await resolvePlacePhotoMediaUri(name, maxWidthPx);
+  if (result.status !== 200 || !result.photoUri) {
+    return res.status(result.status || 500).json({ error: result.error || 'Photo unavailable.' });
+  }
+  res.setHeader('Cache-Control', 'private, max-age=300');
+  return res.redirect(302, result.photoUri);
+});
 
 // GET /api/gyms - Discovery listing with optional query filters
 router.get('/', async (req, res) => {
@@ -122,7 +144,24 @@ router.get('/', async (req, res) => {
         isFeatured: true,
         isPromoted: true,
         priorityOrder: true,
+        googlePlaceId: true,
+        googleMapsUri: true,
+        websiteUrl: true,
         createdAt: true,
+        photos: {
+          orderBy: { displayOrder: 'asc' },
+          select: {
+            id: true,
+            url: true,
+            category: true,
+            sourceType: true,
+            caption: true,
+            attributionName: true,
+            attributionUri: true,
+            sourceUri: true,
+            displayOrder: true,
+          }
+        },
         owner: {
           select: { id: true, name: true, email: true, phone: true, avatar: true, lastLoginAt: true }
         },
@@ -142,8 +181,13 @@ router.get('/', async (req, res) => {
       }
     });
 
-    // Attach trial calculation info to each gym
-    const processedGyms = gyms.map(gym => {
+    // Fetch fresh Google Places metadata/photos concurrently when Places API is configured
+    const placesResults = isPlacesApiConfigured()
+      ? await Promise.allSettled(gyms.map((gym) => fetchFreshPlacesDataForGym(gym)))
+      : gyms.map(() => ({ status: 'fulfilled', value: null }));
+
+    // Attach trial calculation + unified authentic photo gallery to each gym
+    const processedGyms = gyms.map((gym, index) => {
       const startDate = new Date(gym.trialStartDate || gym.createdAt);
       const trialDaysTotal = (gym.trialMonths || 3) * 30;
       const diffTime = Date.now() - startDate.getTime();
@@ -151,8 +195,18 @@ router.get('/', async (req, res) => {
       const remainingTrialDays = Math.max(0, trialDaysTotal - daysPassed);
       const isTrialExpired = remainingTrialDays <= 0 && !gym.isSubscriptionPaid;
 
+      const placesData = placesResults[index]?.status === 'fulfilled' ? placesResults[index].value : null;
+      const gallery = buildUnifiedGymGallery(gym, placesData);
+
       return {
         ...gym,
+        coverImage: gallery.primaryPhoto,
+        primaryPhoto: gallery.primaryPhoto,
+        photoCount: gallery.photoCount,
+        galleryPhotos: gallery.galleryPhotos,
+        googlePlaceId: gallery.googlePlaceId,
+        googleMapsUri: gallery.googleMapsUri,
+        websiteUrl: gallery.websiteUrl,
         trialMonths: gym.trialMonths || 3,
         remainingTrialDays,
         isTrialExpired,
@@ -297,12 +351,31 @@ router.get('/:id', async (req, res) => {
       }
     }
 
+    // Merge owner/official DB photos with fresh Google Places photos (with required attribution)
+    const placesData = isPlacesApiConfigured()
+      ? await fetchFreshPlacesDataForGym(gym)
+      : null;
+    const gallery = buildUnifiedGymGallery(gym, placesData);
+
+    const enrichedGym = {
+      ...gym,
+      coverImage: gallery.primaryPhoto,
+      primaryPhoto: gallery.primaryPhoto,
+      photoCount: gallery.photoCount,
+      galleryPhotos: gallery.galleryPhotos,
+      googlePlaceId: gallery.googlePlaceId,
+      googleMapsUri: gallery.googleMapsUri,
+      websiteUrl: gallery.websiteUrl,
+      photos: gallery.galleryPhotos,
+      ownerPhotos: (gym.photos || []).filter((p) => p.url),
+    };
+
     // Cache approved profile for 60 seconds
     if (gym.isApproved && gym.approvalStatus === 'APPROVED') {
-      gymsCache.gymDetails.set(id, { data: gym, expiresAt: Date.now() + 60000 });
+      gymsCache.gymDetails.set(id, { data: enrichedGym, expiresAt: Date.now() + 60000 });
     }
 
-    return res.json(gym);
+    return res.json(enrichedGym);
   } catch (error) {
     console.error('Fetch gym details error:', error);
     return res.status(500).json({ error: 'Failed to fetch gym details.' });
@@ -311,7 +384,7 @@ router.get('/:id', async (req, res) => {
 
 // POST /api/gyms - Create Gym Profile (Gym Owner only)
 router.post('/', verifyToken, requireRole(['GYM_OWNER']), async (req, res) => {
-  const { name, description, address, city, latitude, longitude, contactNumber, email, logo, coverImage, openingHours, freeTrialDays } = req.body;
+  const { name, description, address, city, latitude, longitude, contactNumber, email, logo, coverImage, openingHours, freeTrialDays, googlePlaceId, googleMapsUri, websiteUrl } = req.body;
 
   if (!name || !description || !address || !city || !contactNumber || !email) {
     return res.status(400).json({ error: 'Missing required gym details.' });
@@ -337,10 +410,13 @@ router.post('/', verifyToken, requireRole(['GYM_OWNER']), async (req, res) => {
         longitude: parseFloat(longitude) || 75.7873,
         contactNumber: contactNumber.trim(),
         email: email.trim(),
-        logo: logo || 'https://images.unsplash.com/photo-1517838277536-f5f99be501cd?w=300',
-        coverImage: coverImage || 'https://images.unsplash.com/photo-1534438327276-14e5300c3a48?w=1200',
+        logo: logo || null,
+        coverImage: coverImage || null,
         openingHours: openingHours || '06:00 AM - 10:00 PM',
         trialMonths: freeTrialDays !== undefined ? Math.max(1, parseInt(freeTrialDays)) : 3,
+        googlePlaceId: googlePlaceId ? googlePlaceId.trim() : null,
+        googleMapsUri: googleMapsUri ? googleMapsUri.trim() : null,
+        websiteUrl: websiteUrl ? websiteUrl.trim() : null,
         isApproved: false, // CRITICAL: NEVER auto-approve new gyms
         approvalStatus: 'PENDING',
         rejectionReason: null,
@@ -369,7 +445,7 @@ router.post('/', verifyToken, requireRole(['GYM_OWNER']), async (req, res) => {
 // PUT /api/gyms/:id - Update profile
 router.put('/:id', verifyToken, requireOwnerOfGym, async (req, res) => {
   const { id } = req.params;
-  const { name, description, address, city, latitude, longitude, contactNumber, email, logo, coverImage, openingHours, freeTrialDays, resubmitForApproval } = req.body;
+  const { name, description, address, city, latitude, longitude, contactNumber, email, logo, coverImage, openingHours, freeTrialDays, resubmitForApproval, googlePlaceId, googleMapsUri, websiteUrl } = req.body;
 
   try {
     const existing = await prisma.gym.findUnique({ where: { id } });
@@ -400,6 +476,9 @@ router.put('/:id', verifyToken, requireOwnerOfGym, async (req, res) => {
         coverImage,
         openingHours,
         trialMonths: freeTrialDays !== undefined ? Math.max(1, parseInt(freeTrialDays)) : undefined,
+        googlePlaceId: googlePlaceId !== undefined ? (googlePlaceId?.trim() || null) : undefined,
+        googleMapsUri: googleMapsUri !== undefined ? (googleMapsUri?.trim() || null) : undefined,
+        websiteUrl: websiteUrl !== undefined ? (websiteUrl?.trim() || null) : undefined,
         approvalStatus: nextStatus,
         isApproved: nextIsApproved,
         ...(nextStatus === 'PENDING' && existing.approvalStatus === 'REJECTED' ? { rejectionReason: null, reviewedAt: null } : {})
@@ -416,6 +495,7 @@ router.put('/:id', verifyToken, requireOwnerOfGym, async (req, res) => {
       });
     }
 
+    invalidateGymsCache(id);
     return res.json(updatedGym);
   } catch (error) {
     console.error('Update gym error:', error);
@@ -735,10 +815,122 @@ router.put('/admin/:id/priority', verifyToken, requireRole(['ADMIN']), async (re
       }
     });
 
+    invalidateGymsCache(id);
     return res.json({ message: 'Gym priority and advertisement settings updated.', gym: updated });
   } catch (error) {
     console.error('Update gym priority error:', error);
     return res.status(500).json({ error: 'Failed to update gym priority settings.' });
+  }
+});
+
+// POST /api/gyms/:id/photos - Add verified gym owner / official photograph (max 5 unique photos)
+router.post('/:id/photos', verifyToken, requireOwnerOfGym, async (req, res) => {
+  const { id } = req.params;
+  const { url, category, caption, sourceType, attributionName, attributionUri, sourceUri } = req.body;
+
+  if (!url || typeof url !== 'string' || !url.trim()) {
+    return res.status(400).json({ error: 'Photograph URL or image data is required.' });
+  }
+
+  const trimmedUrl = url.trim();
+  const isValidUrl = trimmedUrl.startsWith('https://') || trimmedUrl.startsWith('http://') || trimmedUrl.startsWith('data:image/');
+  if (!isValidUrl) {
+    return res.status(400).json({ error: 'Invalid photo format. Provide an HTTP(S) image URL or upload an image file.' });
+  }
+
+  // Prevent submitting Google Places ephemeral CDN URLs directly
+  if (trimmedUrl.includes('places.googleapis.com') || trimmedUrl.includes('googleusercontent.com')) {
+    return res.status(400).json({
+      error: 'Direct Google photo URLs cannot be stored. Link your Google Place ID instead to fetch fresh compliant Google Maps photos.'
+    });
+  }
+
+  const normalizedCategory = PHOTO_CATEGORY_PRIORITY.includes((category || '').toUpperCase())
+    ? category.toUpperCase()
+    : 'WORKOUT_AREA';
+
+  const normalizedSource = ['OWNER', 'OFFICIAL_WEBSITE', 'SOCIAL_MEDIA'].includes((sourceType || '').toUpperCase())
+    ? sourceType.toUpperCase()
+    : 'OWNER';
+
+  try {
+    const existingPhotos = await prisma.gymPhoto.findMany({
+      where: { gymId: id },
+      orderBy: { displayOrder: 'asc' },
+    });
+
+    if (existingPhotos.some((p) => p.url === trimmedUrl)) {
+      return res.status(409).json({ error: 'This photograph already exists in your gym gallery (duplicates are not allowed).' });
+    }
+
+    if (existingPhotos.length >= 5) {
+      return res.status(400).json({ error: 'Gallery supports up to 5 photographs. Remove an existing photo before adding another.' });
+    }
+
+    const created = await prisma.gymPhoto.create({
+      data: {
+        gymId: id,
+        url: trimmedUrl,
+        category: normalizedCategory,
+        sourceType: normalizedSource,
+        caption: caption?.trim() || null,
+        attributionName: attributionName?.trim() || null,
+        attributionUri: attributionUri?.trim() || null,
+        sourceUri: sourceUri?.trim() || null,
+        displayOrder: existingPhotos.length,
+      }
+    });
+
+    invalidateGymsCache(id);
+    return res.status(201).json(created);
+  } catch (error) {
+    console.error('Add gym photo error:', error);
+    return res.status(500).json({ error: 'Failed to add gym photograph.' });
+  }
+});
+
+// DELETE /api/gyms/:id/photos/:photoId - Delete an owner/official photograph
+router.delete('/:id/photos/:photoId', verifyToken, requireOwnerOfGym, async (req, res) => {
+  const { id, photoId } = req.params;
+
+  try {
+    const photo = await prisma.gymPhoto.findFirst({
+      where: { id: photoId, gymId: id },
+    });
+
+    if (!photo) {
+      return res.status(404).json({ error: 'Photograph not found for this gym.' });
+    }
+
+    await prisma.gymPhoto.delete({ where: { id: photoId } });
+    invalidateGymsCache(id);
+    return res.json({ message: 'Photograph removed from gym gallery.' });
+  } catch (error) {
+    console.error('Delete gym photo error:', error);
+    return res.status(500).json({ error: 'Failed to remove photograph.' });
+  }
+});
+
+// PUT /api/gyms/:id/place-id - Link official Google Place ID & Google Maps URI (Owner/Admin)
+router.put('/:id/place-id', verifyToken, requireOwnerOfGym, async (req, res) => {
+  const { id } = req.params;
+  const { googlePlaceId, googleMapsUri, websiteUrl } = req.body;
+
+  try {
+    const updated = await prisma.gym.update({
+      where: { id },
+      data: {
+        googlePlaceId: googlePlaceId?.trim() || null,
+        googleMapsUri: googleMapsUri?.trim() || null,
+        websiteUrl: websiteUrl?.trim() || null,
+      }
+    });
+
+    invalidateGymsCache(id);
+    return res.json({ message: 'Google Place & website links updated.', gym: updated });
+  } catch (error) {
+    console.error('Update place ID error:', error);
+    return res.status(500).json({ error: 'Failed to update Google Place details.' });
   }
 });
 

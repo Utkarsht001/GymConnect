@@ -3,7 +3,13 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useCurrency } from '../context/CurrencyContext';
 import { SEO } from '../components/SEO';
-import { Search, MapPin, SlidersHorizontal, Map as MapIcon, List as ListIcon, X, Info, Navigation, Loader2, ArrowRight } from 'lucide-react';
+import { GymPhotoGallery } from '../components/GymPhotoGallery';
+import {
+  type GymPhotoItem,
+  resolveGymPhotoUrl,
+  buildGoogleMapsFallbackUrl,
+} from '../utils/mediaUrl';
+import { Search, MapPin, SlidersHorizontal, Map as MapIcon, List as ListIcon, X, Info, Navigation, Loader2, ArrowRight, Camera, Dumbbell, ExternalLink } from 'lucide-react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 
@@ -15,8 +21,14 @@ interface Gym {
   address: string;
   latitude: number;
   longitude: number;
-  logo: string;
-  coverImage: string;
+  logo: string | null;
+  coverImage: string | null;
+  primaryPhoto?: string | null;
+  photoCount?: number;
+  galleryPhotos?: GymPhotoItem[];
+  googlePlaceId?: string | null;
+  googleMapsUri?: string | null;
+  websiteUrl?: string | null;
   openingHours: string;
   freeTrialDays?: number;
   plans: Array<{ price: number }>;
@@ -45,6 +57,7 @@ export const GymDiscovery: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [mobileView, setMobileView] = useState<'list' | 'map'>('list');
   const [showFiltersMobile, setShowFiltersMobile] = useState(false);
+  const [activeGalleryGym, setActiveGalleryGym] = useState<Gym | null>(null);
 
   // Filters state mapping to search params
   const searchInput = searchParams.get('search') || '';
@@ -436,30 +449,54 @@ export const GymDiscovery: React.FC = () => {
             ) : (
               <div className="list-scroll-wrapper">
                 <p className="results-count" aria-live="polite">{gyms.length} gyms found near you</p>
-                {gyms.map(gym => (
+                {gyms.map(gym => {
+                  const primaryPhotoUrl = resolveGymPhotoUrl(gym.primaryPhoto || gym.coverImage);
+                  const photoCount = gym.photoCount ?? (gym.galleryPhotos?.length || (primaryPhotoUrl ? 1 : 0));
+                  const mapsUrl = buildGoogleMapsFallbackUrl(gym);
+                  const fallbackLogoUrl = `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(gym.name)}`;
+
+                  return (
                   <article key={gym.id} className="gym-card-redesign glass-panel">
-                    {/* 1. Clickable Image Container */}
+                    {/* 1. Clickable Image Container or Neutral GymConnect Fallback */}
                     <Link
                       to={`/gyms/${gym.id}`}
                       className="gym-card-image-link"
                       aria-label={`View ${gym.name} profile and facilities`}
                     >
                       <div className="gym-card-image-wrapper">
-                        <img
-                          src={gym.coverImage || 'https://images.unsplash.com/photo-1534438327276-14e5300c3a48?auto=format&fit=crop&w=600&q=75'}
-                          alt={`${gym.name} facility`}
-                          className="gym-card-cover-img"
-                          loading="lazy"
-                          decoding="async"
-                          width={280}
-                          height={200}
-                        />
-                        <div className="gym-card-image-overlay">
-                          <span className="quick-view-hint">View Profile &rarr;</span>
-                        </div>
+                        {primaryPhotoUrl ? (
+                          <>
+                            <img
+                              src={primaryPhotoUrl}
+                              alt={`${gym.name} facility`}
+                              className="gym-card-cover-img"
+                              loading="lazy"
+                              decoding="async"
+                              width={280}
+                              height={200}
+                            />
+                            <div className="gym-card-image-overlay">
+                              <span className="quick-view-hint">View Profile &rarr;</span>
+                            </div>
+                          </>
+                        ) : (
+                          <div className="neutral-card-placeholder" role="img" aria-label={`Photos not available for ${gym.name}`}>
+                            <div className="neutral-card-icon-wrap">
+                              <Dumbbell size={26} className="text-primary" aria-hidden="true" />
+                            </div>
+                            <span className="neutral-card-label">Photos not available</span>
+                          </div>
+                        )}
+
                         {gym.distanceKm !== undefined && (
                           <span className="image-distance-badge">
                             <Navigation size={11} aria-hidden="true" /> {gym.distanceKm} km away
+                          </span>
+                        )}
+
+                        {photoCount > 1 && (
+                          <span className="image-photo-count-badge" title={`${photoCount} real photographs available`}>
+                            <Camera size={11} aria-hidden="true" /> {photoCount} Photos
                           </span>
                         )}
                       </div>
@@ -476,7 +513,7 @@ export const GymDiscovery: React.FC = () => {
                             aria-label={`View ${gym.name} logo`}
                           >
                             <img
-                              src={gym.logo || 'https://images.unsplash.com/photo-1517838277536-f5f99be501cd?auto=format&fit=crop&w=80&q=75'}
+                              src={resolveGymPhotoUrl(gym.logo) || fallbackLogoUrl}
                               alt={`${gym.name} logo`}
                               className="gym-card-logo"
                               loading="lazy"
@@ -527,7 +564,7 @@ export const GymDiscovery: React.FC = () => {
                         )}
                       </div>
 
-                      {/* Footer with Rating, Starting Price, and View Details Button */}
+                      {/* Footer with Rating, Starting Price, View Gallery / Google Maps, and View Details Button */}
                       <div className="gym-card-bottom">
                         <div className="gym-card-meta">
                           <span className="meta-rating-badge" aria-label={`Rating: ${getAvgRating(gym.reviews)} out of 5 stars`}>
@@ -540,18 +577,45 @@ export const GymDiscovery: React.FC = () => {
                           </div>
                         </div>
 
-                        <Link
-                          to={`/gyms/${gym.id}`}
-                          className="glow-btn gym-view-details-btn"
-                          aria-label={`View details and membership plans for ${gym.name}`}
-                        >
-                          <span>View Details</span>
-                          <ArrowRight size={15} aria-hidden="true" />
-                        </Link>
+                        <div className="gym-card-actions-group">
+                          {photoCount > 0 ? (
+                            <button
+                              type="button"
+                              onClick={() => setActiveGalleryGym(gym)}
+                              className="btn-secondary gym-gallery-trigger-btn"
+                              aria-label={`View photo gallery for ${gym.name}`}
+                            >
+                              <Camera size={14} aria-hidden="true" />
+                              <span>View Gallery</span>
+                            </button>
+                          ) : (
+                            <a
+                              href={mapsUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="btn-secondary gym-gallery-trigger-btn"
+                              aria-label={`Open Google Maps listing for ${gym.name}`}
+                            >
+                              <MapPin size={14} aria-hidden="true" />
+                              <span>Google Maps</span>
+                              <ExternalLink size={11} aria-hidden="true" />
+                            </a>
+                          )}
+
+                          <Link
+                            to={`/gyms/${gym.id}`}
+                            className="glow-btn gym-view-details-btn"
+                            aria-label={`View details and membership plans for ${gym.name}`}
+                          >
+                            <span>View Details</span>
+                            <ArrowRight size={15} aria-hidden="true" />
+                          </Link>
+                        </div>
                       </div>
                     </div>
                   </article>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
@@ -580,6 +644,23 @@ export const GymDiscovery: React.FC = () => {
           <MapIcon size={18} aria-hidden="true" /> Map View
         </button>
       </div>
+
+      {/* Card Quick-View Gallery Modal */}
+      {activeGalleryGym && (
+        <GymPhotoGallery
+          gymId={activeGalleryGym.id}
+          gymName={activeGalleryGym.name}
+          gymAddress={activeGalleryGym.address}
+          gymCity={activeGalleryGym.city}
+          photos={activeGalleryGym.galleryPhotos || []}
+          googleMapsUri={activeGalleryGym.googleMapsUri}
+          googlePlaceId={activeGalleryGym.googlePlaceId}
+          websiteUrl={activeGalleryGym.websiteUrl}
+          compactModalOnly={true}
+          initialOpenIndex={0}
+          onCloseModal={() => setActiveGalleryGym(null)}
+        />
+      )}
 
       {/* STYLES */}
       <style>{`
@@ -825,6 +906,74 @@ export const GymDiscovery: React.FC = () => {
           align-items: center;
           gap: 0.3rem;
           z-index: 2;
+        }
+
+        .image-photo-count-badge {
+          position: absolute;
+          bottom: 10px;
+          right: 10px;
+          background: rgba(11, 13, 16, 0.88);
+          backdrop-filter: blur(8px);
+          color: #ffffff;
+          border: 1px solid rgba(255, 255, 255, 0.22);
+          font-size: 0.7rem;
+          font-weight: 700;
+          padding: 0.22rem 0.55rem;
+          border-radius: 6px;
+          display: flex;
+          align-items: center;
+          gap: 0.3rem;
+          z-index: 2;
+        }
+
+        .neutral-card-placeholder {
+          width: 100%;
+          height: 100%;
+          background: radial-gradient(circle at top, rgba(0, 255, 204, 0.08), rgba(11, 13, 16, 0.96));
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          gap: 0.55rem;
+          padding: 1rem;
+          text-align: center;
+        }
+
+        .neutral-card-icon-wrap {
+          width: 52px;
+          height: 52px;
+          border-radius: 50%;
+          background: rgba(0, 255, 204, 0.1);
+          border: 1px solid rgba(0, 255, 204, 0.25);
+          display: flex;
+          align-items: center;
+          justify-content: center;
+        }
+
+        .neutral-card-label {
+          font-size: 0.75rem;
+          font-weight: 600;
+          color: var(--text-secondary);
+        }
+
+        .gym-card-actions-group {
+          display: flex;
+          align-items: center;
+          gap: 0.5rem;
+          flex-wrap: wrap;
+          justify-content: flex-end;
+        }
+
+        .gym-gallery-trigger-btn {
+          display: inline-flex;
+          align-items: center;
+          gap: 0.35rem;
+          padding: 0.48rem 0.78rem;
+          font-size: 0.78rem;
+          border-radius: 8px;
+          text-decoration: none;
+          cursor: pointer;
+          white-space: nowrap;
         }
 
         /* Content Details */
