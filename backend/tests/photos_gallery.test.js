@@ -223,15 +223,48 @@ describe('GymConnect Multi-Photo Gallery & Google Places Compliance Suite', { ti
 
     const result = buildUnifiedGymGallery(mockGym, null);
     assert.strictEqual(result.photoCount, 2);
+    assert.strictEqual(result.hasRealPhotos, true);
+    assert.strictEqual(result.isAiFallback, false);
     assert.strictEqual(result.primaryPhoto, 'https://gym.in/exterior.jpg');
     assert.strictEqual(result.galleryPhotos[1].url, 'https://gym.in/cardio.jpg');
     assert.ok(result.googleMapsUri.includes('google.com/maps'));
   });
 
-  it('6. Proxy endpoint /api/gyms/place-photo validates resource name format and never leaks API keys', async () => {
+  it('6. Automatically falls back to 4 distinct AI preview photos when no real gym photos exist', () => {
+    const emptyPhotoGym = {
+      id: 'g-empty-1',
+      name: 'Arya Gym',
+      address: 'Sitapura',
+      city: 'Jaipur',
+      coverImage: null,
+      photos: [],
+    };
+
+    const result = buildUnifiedGymGallery(emptyPhotoGym, null);
+    assert.strictEqual(result.hasRealPhotos, false);
+    assert.strictEqual(result.isAiFallback, true);
+    assert.strictEqual(result.photoCount, 4);
+    assert.ok(result.primaryPhoto?.startsWith('/api/gyms/ai-photo?'));
+    assert.strictEqual(new Set(result.galleryPhotos.map((p) => p.category)).size, 4);
+    assert.ok(result.galleryPhotos.every((p) => p.sourceType === 'AI_GENERATED'));
+  });
+
+  it('7. Proxy endpoint /api/gyms/place-photo validates resource name format and never leaks API keys', async () => {
     const res = await fetch(`${baseUrl}/api/gyms/place-photo?name=invalid-name`);
     assert.ok(res.status === 400 || res.status === 503);
     const bodyText = await res.text();
     assert.strictEqual(bodyText.includes('AIza'), false);
+  });
+
+  it('8. AI fallback image endpoint GET /api/gyms/ai-photo returns an image response or clean CDN fallback redirect', async () => {
+    const res = await fetch(`${baseUrl}/api/gyms/ai-photo?gymId=arya-1&name=Arya+Gym&city=Jaipur&category=EXTERIOR`, {
+      redirect: 'manual',
+    });
+    assert.ok(res.status === 200 || res.status === 302);
+    if (res.status === 200) {
+      assert.ok((res.headers.get('content-type') || '').startsWith('image/'));
+    } else {
+      assert.ok((res.headers.get('location') || '').includes('/ai-gyms/'));
+    }
   });
 });

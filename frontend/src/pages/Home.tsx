@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { SEO } from '../components/SEO';
-import { resolveGymPhotoUrl, buildGoogleMapsFallbackUrl } from '../utils/mediaUrl';
+import { resolveGymPhotoUrl, buildGoogleMapsFallbackUrl, getStaticAiFallbackAsset } from '../utils/mediaUrl';
 import { Search, MapPin, Compass, ArrowRight, CreditCard, Sparkles, Award, Dumbbell, Navigation, Camera, ExternalLink } from 'lucide-react';
 
 interface Gym {
@@ -15,6 +15,9 @@ interface Gym {
   coverImage: string | null;
   primaryPhoto?: string | null;
   photoCount?: number;
+  hasRealPhotos?: boolean;
+  isAiFallback?: boolean;
+  galleryPhotos?: Array<{ category?: string; sourceType?: string }>;
   googlePlaceId?: string | null;
   googleMapsUri?: string | null;
   openingHours: string;
@@ -209,6 +212,14 @@ export const Home: React.FC = () => {
                         decoding="async"
                         width={350}
                         height={200}
+                        onError={(e) => {
+                          const img = e.currentTarget;
+                          if (img.dataset.fallbackApplied === '1') return;
+                          if (gym.isAiFallback || gym.galleryPhotos?.[0]?.sourceType === 'AI_GENERATED') {
+                            img.dataset.fallbackApplied = '1';
+                            img.src = getStaticAiFallbackAsset(gym.galleryPhotos?.[0]?.category || 'EXTERIOR');
+                          }
+                        }}
                       />
                     ) : (
                       <div
@@ -231,6 +242,27 @@ export const Home: React.FC = () => {
                       </div>
                     )}
                     <span className="price-tag">Starts at {getStartingPrice(gym.plans)}/mo</span>
+                    {(gym.isAiFallback || gym.galleryPhotos?.[0]?.sourceType === 'AI_GENERATED') && primaryPhotoUrl && (
+                      <span
+                        style={{
+                          position: 'absolute',
+                          top: '12px',
+                          right: '12px',
+                          background: 'rgba(11,13,16,0.88)',
+                          color: '#ffb703',
+                          border: '1px solid rgba(255,183,3,0.45)',
+                          padding: '0.2rem 0.5rem',
+                          borderRadius: '6px',
+                          fontSize: '0.66rem',
+                          fontWeight: 700,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '0.25rem',
+                        }}
+                      >
+                        <Sparkles size={10} aria-hidden="true" /> AI Preview
+                      </span>
+                    )}
                     {photoCount > 1 && (
                       <span
                         style={{

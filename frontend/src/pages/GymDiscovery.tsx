@@ -8,8 +8,9 @@ import {
   type GymPhotoItem,
   resolveGymPhotoUrl,
   buildGoogleMapsFallbackUrl,
+  getStaticAiFallbackAsset,
 } from '../utils/mediaUrl';
-import { Search, MapPin, SlidersHorizontal, Map as MapIcon, List as ListIcon, X, Info, Navigation, Loader2, ArrowRight, Camera, Dumbbell, ExternalLink } from 'lucide-react';
+import { Search, MapPin, SlidersHorizontal, Map as MapIcon, List as ListIcon, X, Info, Navigation, Loader2, ArrowRight, Camera, Dumbbell, ExternalLink, Sparkles } from 'lucide-react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 
@@ -25,6 +26,8 @@ interface Gym {
   coverImage: string | null;
   primaryPhoto?: string | null;
   photoCount?: number;
+  hasRealPhotos?: boolean;
+  isAiFallback?: boolean;
   galleryPhotos?: GymPhotoItem[];
   googlePlaceId?: string | null;
   googleMapsUri?: string | null;
@@ -474,6 +477,14 @@ export const GymDiscovery: React.FC = () => {
                               decoding="async"
                               width={280}
                               height={200}
+                              onError={(e) => {
+                                const img = e.currentTarget;
+                                if (img.dataset.fallbackApplied === '1') return;
+                                if (gym.isAiFallback || gym.galleryPhotos?.[0]?.sourceType === 'AI_GENERATED') {
+                                  img.dataset.fallbackApplied = '1';
+                                  img.src = getStaticAiFallbackAsset(gym.galleryPhotos?.[0]?.category || 'EXTERIOR');
+                                }
+                              }}
                             />
                             <div className="gym-card-image-overlay">
                               <span className="quick-view-hint">View Profile &rarr;</span>
@@ -494,8 +505,17 @@ export const GymDiscovery: React.FC = () => {
                           </span>
                         )}
 
+                        {(gym.isAiFallback || gym.galleryPhotos?.[0]?.sourceType === 'AI_GENERATED') && primaryPhotoUrl && (
+                          <span
+                            className="image-ai-preview-badge"
+                            title="Representative AI-generated gym preview while verified photos are pending"
+                          >
+                            <Sparkles size={10} aria-hidden="true" /> AI Preview
+                          </span>
+                        )}
+
                         {photoCount > 1 && (
-                          <span className="image-photo-count-badge" title={`${photoCount} real photographs available`}>
+                          <span className="image-photo-count-badge" title={`${photoCount} photographs available`}>
                             <Camera size={11} aria-hidden="true" /> {photoCount} Photos
                           </span>
                         )}
@@ -923,6 +943,24 @@ export const GymDiscovery: React.FC = () => {
           display: flex;
           align-items: center;
           gap: 0.3rem;
+          z-index: 2;
+        }
+
+        .image-ai-preview-badge {
+          position: absolute;
+          top: 10px;
+          right: 10px;
+          background: rgba(11, 13, 16, 0.88);
+          backdrop-filter: blur(8px);
+          color: #ffb703;
+          border: 1px solid rgba(255, 183, 3, 0.45);
+          font-size: 0.66rem;
+          font-weight: 700;
+          padding: 0.2rem 0.5rem;
+          border-radius: 6px;
+          display: flex;
+          align-items: center;
+          gap: 0.25rem;
           z-index: 2;
         }
 

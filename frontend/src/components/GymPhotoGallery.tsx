@@ -10,12 +10,14 @@ import {
   Upload,
   Dumbbell,
   Camera,
+  Sparkles,
 } from 'lucide-react';
 import {
   type GymPhotoItem,
   resolveGymPhotoUrl,
   buildGoogleMapsFallbackUrl,
   formatPhotoCategoryLabel,
+  getStaticAiFallbackAsset,
 } from '../utils/mediaUrl';
 
 interface GymPhotoGalleryProps {
@@ -77,6 +79,16 @@ export const GymPhotoGallery: React.FC<GymPhotoGalleryProps> = ({
 
   const safeIndex = filteredPhotos.length > 0 ? Math.min(currentIndex, filteredPhotos.length - 1) : 0;
   const currentPhoto = filteredPhotos[safeIndex] || null;
+  const isAiPreviewSet = validPhotos.length > 0 && validPhotos.every((p) => p.sourceType === 'AI_GENERATED');
+
+  const handleImgFallback = (e: React.SyntheticEvent<HTMLImageElement>, photo: GymPhotoItem | null) => {
+    const img = e.currentTarget;
+    if (img.dataset.fallbackApplied === '1') return;
+    if (photo?.sourceType === 'AI_GENERATED') {
+      img.dataset.fallbackApplied = '1';
+      img.src = getStaticAiFallbackAsset(photo.category);
+    }
+  };
 
   const goPrev = useCallback(() => {
     if (filteredPhotos.length <= 1) return;
@@ -115,10 +127,12 @@ export const GymPhotoGallery: React.FC<GymPhotoGalleryProps> = ({
     return (
       <div className="gallery-attribution-bar">
         <div className="attribution-source-text">
-          <span className="source-pill">{photo.sourceLabel || 'Verified Source'}</span>
+          <span className={`source-pill ${photo.sourceType === 'AI_GENERATED' ? 'ai-pill' : ''}`}>
+            {photo.sourceLabel || 'Verified Source'}
+          </span>
           {displayAuthor && (
             <span className="author-credit">
-              Photo by{' '}
+              {photo.sourceType === 'AI_GENERATED' ? '' : 'Photo by '}
               {authorUri ? (
                 <a href={authorUri} target="_blank" rel="noopener noreferrer">
                   {displayAuthor}
@@ -200,6 +214,7 @@ export const GymPhotoGallery: React.FC<GymPhotoGalleryProps> = ({
                   src={resolveGymPhotoUrl(currentPhoto?.url) || ''}
                   alt={`${gymName} - ${formatPhotoCategoryLabel(currentPhoto?.category)}`}
                   className="lightbox-main-img"
+                  onError={(e) => handleImgFallback(e, currentPhoto)}
                 />
                 {filteredPhotos.length > 1 && (
                   <>
@@ -245,8 +260,9 @@ export const GymPhotoGallery: React.FC<GymPhotoGalleryProps> = ({
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
           <h2>Photo Gallery</h2>
           {validPhotos.length > 0 && (
-            <span className="photo-total-badge">
-              <Camera size={13} aria-hidden="true" /> {validPhotos.length} Real {validPhotos.length === 1 ? 'Photo' : 'Photos'}
+            <span className={`photo-total-badge ${isAiPreviewSet ? 'ai-preview-badge' : ''}`}>
+              {isAiPreviewSet ? <Sparkles size={13} aria-hidden="true" /> : <Camera size={13} aria-hidden="true" />}
+              {validPhotos.length} {isAiPreviewSet ? 'AI Generated Preview Photos' : `Real ${validPhotos.length === 1 ? 'Photo' : 'Photos'}`}
             </span>
           )}
         </div>
@@ -313,6 +329,7 @@ export const GymPhotoGallery: React.FC<GymPhotoGalleryProps> = ({
               alt={`${gymName} - ${formatPhotoCategoryLabel(currentPhoto?.category)}`}
               className="carousel-stage-img"
               onClick={() => setLightboxOpen(true)}
+              onError={(e) => handleImgFallback(e, currentPhoto)}
             />
 
             <span className="carousel-category-badge">
@@ -374,6 +391,7 @@ export const GymPhotoGallery: React.FC<GymPhotoGalleryProps> = ({
                     alt={`${gymName} thumbnail ${idx + 1}`}
                     loading="lazy"
                     decoding="async"
+                    onError={(e) => handleImgFallback(e, pic)}
                   />
                 </button>
               ))}
@@ -411,6 +429,7 @@ export const GymPhotoGallery: React.FC<GymPhotoGalleryProps> = ({
                 src={resolveGymPhotoUrl(currentPhoto.url) || ''}
                 alt={`${gymName} enlarged ${formatPhotoCategoryLabel(currentPhoto.category)}`}
                 className="lightbox-main-img"
+                onError={(e) => handleImgFallback(e, currentPhoto)}
               />
               {filteredPhotos.length > 1 && (
                 <>
@@ -450,6 +469,18 @@ const GalleryStyles: React.FC = () => (
       border: 1px solid rgba(0, 255, 204, 0.25);
       padding: 0.25rem 0.65rem;
       border-radius: 9999px;
+    }
+
+    .photo-total-badge.ai-preview-badge {
+      color: #ffb703;
+      background: rgba(255, 183, 3, 0.12);
+      border-color: rgba(255, 183, 3, 0.32);
+    }
+
+    .source-pill.ai-pill {
+      background: rgba(255, 183, 3, 0.14);
+      color: #ffb703;
+      border: 1px solid rgba(255, 183, 3, 0.3);
     }
 
     .neutral-photo-fallback {

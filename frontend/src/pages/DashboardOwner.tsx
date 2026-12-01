@@ -6,7 +6,7 @@ import { Dumbbell, CreditCard, ShoppingBag, ClipboardList, Settings, Sparkles, M
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { ImageInput } from '../components/ImageInput';
-import { resolveGymPhotoUrl, formatPhotoCategoryLabel, buildGoogleMapsFallbackUrl } from '../utils/mediaUrl';
+import { resolveGymPhotoUrl, formatPhotoCategoryLabel, buildGoogleMapsFallbackUrl, getStaticAiFallbackAsset } from '../utils/mediaUrl';
 
 // Configure Leaflet default marker icons for Vite
 if (typeof window !== 'undefined') {
@@ -44,6 +44,7 @@ interface Gym {
   googlePlaceId?: string | null;
   googleMapsUri?: string | null;
   websiteUrl?: string | null;
+  isAiFallback?: boolean;
   ownerPhotos?: Array<{
     id: string;
     url: string;
@@ -1318,7 +1319,13 @@ export const DashboardOwner: React.FC = () => {
                   {!gym.galleryPhotos || gym.galleryPhotos.length === 0 ? (
                     <p className="text-secondary">Photos not available yet. Upload real gym photos above or connect your Google Place ID below.</p>
                   ) : (
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))', gap: '1rem' }}>
+                    <>
+                      {gym.isAiFallback && (
+                        <div className="glass-card" style={{ padding: '0.85rem 1rem', borderRadius: '10px', marginBottom: '1rem', border: '1px solid rgba(255,183,3,0.4)', background: 'rgba(255,183,3,0.06)', fontSize: '0.84rem', color: '#fde68a' }}>
+                          ✨ Your gym currently shows <b>AI-generated representative previews</b> because no verified real photographs or Google Places photos are linked yet. Upload your own gym photos above to replace them automatically!
+                        </div>
+                      )}
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))', gap: '1rem' }}>
                       {gym.galleryPhotos.map((photo) => {
                         const canDeleteDbRow = gym.ownerPhotos?.some((op) => op.id === photo.id);
                         return (
@@ -1327,6 +1334,14 @@ export const DashboardOwner: React.FC = () => {
                               src={resolveGymPhotoUrl(photo.url) || ''}
                               alt={photo.caption || photo.category}
                               style={{ width: '100%', height: '140px', objectFit: 'cover', borderRadius: '8px' }}
+                              onError={(e) => {
+                                const img = e.currentTarget;
+                                if (img.dataset.fallbackApplied === '1') return;
+                                if (photo.sourceType === 'AI_GENERATED') {
+                                  img.dataset.fallbackApplied = '1';
+                                  img.src = getStaticAiFallbackAsset(photo.category);
+                                }
+                              }}
                             />
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.4rem' }}>
                               <span style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--primary-color)' }}>
@@ -1350,7 +1365,8 @@ export const DashboardOwner: React.FC = () => {
                           </div>
                         );
                       })}
-                    </div>
+                      </div>
+                    </>
                   )}
                 </div>
 

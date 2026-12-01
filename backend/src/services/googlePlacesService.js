@@ -1,4 +1,5 @@
 import prisma from '../prisma.js';
+import { buildAiPreviewGalleryItems } from './aiImageService.js';
 
 /**
  * Google Places API (New) integration & policy-compliant photo resolver.
@@ -266,9 +267,9 @@ export async function resolvePlacePhotoMediaUri(photoResourceName, maxWidthPx = 
 /**
  * Combines real DB-persisted photos (owner uploads & verified official source photos) with
  * fresh Google Places photos, deduplicated and prioritized by category (up to 5 total).
- * Never injects shared stock placeholders or duplicates.
+ * Falls back to AI-generated representative previews when no real photographs are found.
  */
-export function buildUnifiedGymGallery(gym, placesData = null) {
+export function buildUnifiedGymGallery(gym, placesData = null, options = { enableAiFallback: true }) {
   const googleMapsUri = placesData?.googleMapsUri || buildGoogleMapsListingUrl(gym);
   const seenUrls = new Set();
   const dbPhotos = Array.isArray(gym?.photos) ? [...gym.photos] : [];
@@ -283,7 +284,7 @@ export function buildUnifiedGymGallery(gym, placesData = null) {
   const merged = [];
 
   for (const photo of dbPhotos) {
-    if (!photo?.url || isSharedStockUrl(photo.url) || seenUrls.has(photo.url)) continue;
+    if (!photo?.url || photo.sourceType === 'AI_GENERATED' || isSharedStockUrl(photo.url) || seenUrls.has(photo.url)) continue;
     seenUrls.add(photo.url);
     merged.push({
       id: photo.id,
@@ -336,7 +337,15 @@ export function buildUnifiedGymGallery(gym, placesData = null) {
     merged.push(gp);
   }
 
-  const finalGallery = merged.slice(0, MAX_PLACES_PHOTOS);
+  const realGallery = merged.slice(0, MAX_PLACES_PHOTOS);
+  const hasRealPhotos = realGallery.length > 0;
+  const shouldUseAiFallback = !hasRealPhotos && options?.enableAiFallback !== false;
+  const finalGallery = hasRealPhotos
+    ? realGallery
+    : shouldUseAiFallback
+      ? buildAiPreviewGalleryItems(gym, googleMapsUri)
+      : [];
+
   const primaryPhoto = finalGallery[0]?.url || null;
 
   return {
@@ -346,5 +355,7 @@ export function buildUnifiedGymGallery(gym, placesData = null) {
     primaryPhoto,
     photoCount: finalGallery.length,
     galleryPhotos: finalGallery,
+    hasRealPhotos,
+    isAiFallback: shouldUseAiFallback && finalGallery.length > 0,
   };
 }

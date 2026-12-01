@@ -10,6 +10,7 @@ import {
   resolvePlacePhotoMediaUri,
   PHOTO_CATEGORY_PRIORITY,
 } from '../services/googlePlacesService.js';
+import { generateAiGymPhoto } from '../services/aiImageService.js';
 
 const router = express.Router();
 
@@ -46,6 +47,31 @@ router.get('/place-photo', async (req, res) => {
   }
   res.setHeader('Cache-Control', 'private, max-age=300');
   return res.redirect(302, result.photoUri);
+});
+
+// GET /api/gyms/ai-photo - Dynamic AI preview photograph generator when real gym photos are unavailable
+router.get('/ai-photo', async (req, res) => {
+  const { gymId, name, city, category } = req.query;
+  try {
+    const result = await generateAiGymPhoto({
+      gymId: typeof gymId === 'string' ? gymId : 'default',
+      name: typeof name === 'string' ? name : 'Fitness Club',
+      city: typeof city === 'string' ? city : 'Jaipur',
+      category: typeof category === 'string' ? category : 'WORKOUT_AREA',
+    });
+
+    if (result.type === 'buffer' && result.buffer) {
+      res.setHeader('Content-Type', result.contentType || 'image/jpeg');
+      res.setHeader('Cache-Control', 'public, max-age=21600');
+      return res.send(result.buffer);
+    }
+
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    return res.redirect(302, result.redirectUrl);
+  } catch (error) {
+    console.error('AI photo generation error:', error);
+    return res.status(500).json({ error: 'Unable to generate AI preview photograph.' });
+  }
 });
 
 // GET /api/gyms - Discovery listing with optional query filters
@@ -204,6 +230,8 @@ router.get('/', async (req, res) => {
         primaryPhoto: gallery.primaryPhoto,
         photoCount: gallery.photoCount,
         galleryPhotos: gallery.galleryPhotos,
+        hasRealPhotos: gallery.hasRealPhotos,
+        isAiFallback: gallery.isAiFallback,
         googlePlaceId: gallery.googlePlaceId,
         googleMapsUri: gallery.googleMapsUri,
         websiteUrl: gallery.websiteUrl,
@@ -363,6 +391,8 @@ router.get('/:id', async (req, res) => {
       primaryPhoto: gallery.primaryPhoto,
       photoCount: gallery.photoCount,
       galleryPhotos: gallery.galleryPhotos,
+      hasRealPhotos: gallery.hasRealPhotos,
+      isAiFallback: gallery.isAiFallback,
       googlePlaceId: gallery.googlePlaceId,
       googleMapsUri: gallery.googleMapsUri,
       websiteUrl: gallery.websiteUrl,

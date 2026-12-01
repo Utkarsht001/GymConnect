@@ -76,3 +76,19 @@ export function formatPhotoCategoryLabel(category?: string): string {
       return 'Facility Photo';
   }
 }
+
+export function getStaticAiFallbackAsset(category?: string): string {
+  switch ((category || '').toUpperCase()) {
+    case 'EXTERIOR':
+      return '/ai-gyms/exterior-modern.jpg';
+    case 'EQUIPMENT':
+      return '/ai-gyms/equipment-strength.jpg';
+    case 'CARDIO':
+      return '/ai-gyms/cardio-zone-modern.jpg';
+    case 'TRAINING_AREA':
+      return '/ai-gyms/training-area-turf.jpg';
+    case 'WORKOUT_AREA':
+    default:
+      return '/ai-gyms/workout-floor-modern.jpg';
+  }
+}
