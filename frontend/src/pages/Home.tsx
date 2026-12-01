@@ -40,10 +40,10 @@ export const Home: React.FC = () => {
     let isMounted = true;
     const fetchHomeGyms = async () => {
       try {
-        const data = await apiFetch('/api/gyms');
+        const data = await apiFetch('/api/gyms?limit=3');
         if (isMounted) {
           // Only show approved gyms, limit to 3 featured
-          setGyms(data.slice(0, 3));
+          setGyms(Array.isArray(data) ? data.slice(0, 3) : []);
         }
       } catch (err) {
         console.error('Failed to load gyms for homepage');
@@ -208,8 +208,9 @@ export const Home: React.FC = () => {
                         src={primaryPhotoUrl} 
                         alt={`${gym.name} facility and workout floor`} 
                         className="gym-card-img" 
-                        loading="lazy"
+                        loading="eager"
                         decoding="async"
+                        fetchPriority="high"
                         width={350}
                         height={200}
                         onError={(e) => {

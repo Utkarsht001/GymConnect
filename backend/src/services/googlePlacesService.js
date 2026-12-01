@@ -312,10 +312,14 @@ export function buildUnifiedGymGallery(gym, placesData = null, options = { enabl
   // Include non-stock owner-uploaded coverImage as fallback real photo if not already in gallery
   if (gym?.coverImage && !isSharedStockUrl(gym.coverImage) && !seenUrls.has(gym.coverImage)) {
     seenUrls.add(gym.coverImage);
+    // Avoid embedding large inline base64 strings inside gallery payloads; serve via dedicated cacheable media route
+    const fastCoverUrl = gym.coverImage.startsWith('data:image/')
+      ? `/api/gyms/${encodeURIComponent(gym.id)}/media/coverImage`
+      : gym.coverImage;
     merged.unshift({
       id: `owner-cover-${gym.id}`,
-      url: gym.coverImage,
-      thumbnailUrl: gym.coverImage,
+      url: fastCoverUrl,
+      thumbnailUrl: fastCoverUrl,
       category: 'EXTERIOR',
       sourceType: 'OWNER',
       sourceLabel: 'Verified Gym Owner',

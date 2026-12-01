@@ -230,7 +230,7 @@ describe('GymConnect Multi-Photo Gallery & Google Places Compliance Suite', { ti
     assert.ok(result.googleMapsUri.includes('google.com/maps'));
   });
 
-  it('6. Automatically falls back to 4 distinct AI preview photos when no real gym photos exist', () => {
+  it('6. Automatically falls back to 4 distinct AI preview photos (fast Edge CDN paths) when no real gym photos exist', () => {
     const emptyPhotoGym = {
       id: 'g-empty-1',
       name: 'Arya Gym',
@@ -244,23 +244,36 @@ describe('GymConnect Multi-Photo Gallery & Google Places Compliance Suite', { ti
     assert.strictEqual(result.hasRealPhotos, false);
     assert.strictEqual(result.isAiFallback, true);
     assert.strictEqual(result.photoCount, 4);
-    assert.ok(result.primaryPhoto?.startsWith('/api/gyms/ai-photo?'));
+    assert.ok(result.primaryPhoto?.startsWith('/ai-gyms/'));
     assert.strictEqual(new Set(result.galleryPhotos.map((p) => p.category)).size, 4);
+    assert.strictEqual(new Set(result.galleryPhotos.map((p) => p.url)).size, 4);
     assert.ok(result.galleryPhotos.every((p) => p.sourceType === 'AI_GENERATED'));
   });
 
-  it('7. Proxy endpoint /api/gyms/place-photo validates resource name format and never leaks API keys', async () => {
+  it('7. Discovery endpoint supports ?limit=3 and strips inline base64 image blobs', async () => {
+    const res = await fetch(`${baseUrl}/api/gyms?limit=3`);
+    assert.strictEqual(res.status, 200);
+    const list = await res.json();
+    assert.ok(Array.isArray(list) && list.length <= 3);
+    const rawJson = JSON.stringify(list);
+    assert.strictEqual(rawJson.includes('data:image/'), false, 'Discovery JSON must not contain large inline base64 blobs');
+  });
+
+  it('8. Proxy endpoint /api/gyms/place-photo validates resource name format and never leaks API keys', async () => {
     const res = await fetch(`${baseUrl}/api/gyms/place-photo?name=invalid-name`);
     assert.ok(res.status === 400 || res.status === 503);
     const bodyText = await res.text();
     assert.strictEqual(bodyText.includes('AIza'), false);
   });
 
-  it('8. AI fallback image endpoint GET /api/gyms/ai-photo returns an image response or clean CDN fallback redirect', async () => {
+  it('9. AI fallback image endpoint GET /api/gyms/ai-photo responds immediately with fast CDN redirect or image', async () => {
+    const t0 = Date.now();
     const res = await fetch(`${baseUrl}/api/gyms/ai-photo?gymId=arya-1&name=Arya+Gym&city=Jaipur&category=EXTERIOR`, {
       redirect: 'manual',
     });
+    const elapsed = Date.now() - t0;
     assert.ok(res.status === 200 || res.status === 302);
+    assert.ok(elapsed < 1000, `Expected sub-second response, got ${elapsed}ms`);
     if (res.status === 200) {
       assert.ok((res.headers.get('content-type') || '').startsWith('image/'));
     } else {

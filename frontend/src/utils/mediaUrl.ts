@@ -29,7 +29,8 @@ export function getBackendBaseUrl(): string {
 
 /**
  * Resolves photo URLs returned by the backend, ensuring relative backend proxy endpoints
- * (such as `/api/gyms/place-photo?...`) target the configured API server origin.
+ * (such as `/api/gyms/place-photo?...` or `/api/gyms/:id/media/...`) target the API origin,
+ * and optimizes external Unsplash URLs to serve compressed WebP images.
  */
 export function resolveGymPhotoUrl(url?: string | null): string | null {
   if (!url || typeof url !== 'string') return null;
@@ -37,6 +38,16 @@ export function resolveGymPhotoUrl(url?: string | null): string | null {
   if (!trimmed) return null;
   if (trimmed.startsWith('/api/')) {
     return `${getBackendBaseUrl()}${trimmed}`;
+  }
+  if (trimmed.includes('images.unsplash.com/')) {
+    let optimized = trimmed;
+    if (!optimized.includes('fm=')) {
+      optimized += `${optimized.includes('?') ? '&' : '?'}fm=webp`;
+    }
+    if (!optimized.includes('q=')) {
+      optimized += '&q=75';
+    }
+    return optimized;
   }
   return trimmed;
 }

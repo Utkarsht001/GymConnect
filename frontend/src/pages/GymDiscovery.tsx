@@ -452,11 +452,12 @@ export const GymDiscovery: React.FC = () => {
             ) : (
               <div className="list-scroll-wrapper">
                 <p className="results-count" aria-live="polite">{gyms.length} gyms found near you</p>
-                {gyms.map(gym => {
+                {gyms.map((gym, index) => {
                   const primaryPhotoUrl = resolveGymPhotoUrl(gym.primaryPhoto || gym.coverImage);
                   const photoCount = gym.photoCount ?? (gym.galleryPhotos?.length || (primaryPhotoUrl ? 1 : 0));
                   const mapsUrl = buildGoogleMapsFallbackUrl(gym);
                   const fallbackLogoUrl = `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(gym.name)}`;
+                  const isAboveFold = index < 3;
 
                   return (
                   <article key={gym.id} className="gym-card-redesign glass-panel">
@@ -473,7 +474,8 @@ export const GymDiscovery: React.FC = () => {
                               src={primaryPhotoUrl}
                               alt={`${gym.name} facility`}
                               className="gym-card-cover-img"
-                              loading="lazy"
+                              loading={isAboveFold ? 'eager' : 'lazy'}
+                              fetchPriority={isAboveFold ? 'high' : 'auto'}
                               decoding="async"
                               width={280}
                               height={200}

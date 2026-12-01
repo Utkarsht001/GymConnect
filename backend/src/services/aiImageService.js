@@ -66,21 +66,22 @@ export function buildAiImagePrompt({ name = 'Fitness Club', city = 'Jaipur', cat
 }
 
 export function buildAiPreviewGalleryItems(gym, googleMapsUri) {
-  const selectedCategories = ['EXTERIOR', 'WORKOUT_AREA', 'EQUIPMENT', 'CARDIO'];
+  const orderedCategories = ['EXTERIOR', 'WORKOUT_AREA', 'EQUIPMENT', 'CARDIO', 'TRAINING_AREA'];
+  const offset = computeDeterministicSeed(`${gym.id}-${gym.name || ''}`) % orderedCategories.length;
 
-  return selectedCategories.map((category, idx) => {
-    const query = new URLSearchParams({
-      gymId: gym.id,
-      name: gym.name || 'Gym',
-      city: gym.city || 'Jaipur',
-      category,
-    }).toString();
+  // Rotate primary category deterministically per gym so adjacent cards show varied angles,
+  // while keeping 4 unique, non-repeating pre-generated AI assets served directly from Edge CDN (<50ms).
+  const rotated = [];
+  for (let i = 0; i < 4; i++) {
+    rotated.push(orderedCategories[(offset + i) % orderedCategories.length]);
+  }
 
-    const apiPath = `/api/gyms/ai-photo?${query}`;
+  return rotated.map((category, idx) => {
+    const assetPath = STATIC_CATEGORY_PATHS[category] || STATIC_CATEGORY_PATHS.WORKOUT_AREA;
     return {
       id: `ai-preview-${gym.id}-${category.toLowerCase()}`,
-      url: apiPath,
-      thumbnailUrl: apiPath,
+      url: assetPath,
+      thumbnailUrl: assetPath,
       category,
       sourceType: 'AI_GENERATED',
       sourceLabel: 'AI Generated Preview',
@@ -122,7 +123,7 @@ export function getStaticFallbackRedirectUrl(category = 'WORKOUT_AREA') {
  * Dynamically generates (or returns cached) AI preview photograph bytes for a gym without real photos.
  * Tries Gemini Image API first if quota allows, then Pollinations AI, and falls back safely to static CDN assets.
  */
-export async function generateAiGymPhoto({ gymId = 'default', name = 'Fitness Club', city = 'Jaipur', category = 'WORKOUT_AREA' }) {
+export async function generateAiGymPhoto({ gymId = 'default', name = 'Fitness Club', city = 'Jaipur', category = 'WORKOUT_AREA', live = false }) {
   const normalizedCategory = AI_PHOTO_CATEGORIES.includes(category.toUpperCase())
     ? category.toUpperCase()
     : 'WORKOUT_AREA';
@@ -131,6 +132,14 @@ export async function generateAiGymPhoto({ gymId = 'default', name = 'Fitness Cl
   const cached = aiImageBufferCache.get(cacheKey);
   if (cached && Date.now() < cached.expiresAt) {
     return { type: 'buffer', buffer: cached.buffer, contentType: cached.contentType };
+  }
+
+  // Fast path by default: redirect immediately to compressed static AI asset unless live=true is requested
+  if (!live) {
+    return {
+      type: 'redirect',
+      redirectUrl: getStaticFallbackRedirectUrl(normalizedCategory),
+    };
   }
 
   const prompt = buildAiImagePrompt({ name, city, category: normalizedCategory });

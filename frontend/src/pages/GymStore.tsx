@@ -3,6 +3,7 @@ import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { useCurrency } from '../context/CurrencyContext';
 import { SEO } from '../components/SEO';
+import { resolveGymPhotoUrl } from '../utils/mediaUrl';
 import { Search, ShoppingBag, ShoppingCart, Tag } from 'lucide-react';
 
 interface Product {
@@ -123,19 +124,21 @@ export const GymStore: React.FC = () => {
         </div>
       ) : (
         <div className="products-grid-layout" role="region" aria-label="Product Catalog">
-          {products.map(prod => {
+          {products.map((prod, index) => {
             const finalPrice = getDiscountedPrice(prod.price, prod.discount);
             const hasDiscount = prod.discount > 0;
             const isOutOfStock = prod.stock <= 0;
+            const optimizedImage = resolveGymPhotoUrl(prod.image) || 'https://images.unsplash.com/photo-1584735935682-2f2b69dff9d2?auto=format&fit=crop&w=400&q=75&fm=webp';
 
             return (
               <article key={prod.id} className="product-item-card glass-card">
                 <div className="product-image-wrapper">
                   <img 
-                    src={prod.image || 'https://images.unsplash.com/photo-1584735935682-2f2b69dff9d2?auto=format&fit=crop&w=400&q=75'} 
+                    src={optimizedImage} 
                     alt={`${prod.name} product photo`} 
                     className="product-thumbnail" 
-                    loading="lazy"
+                    loading={index < 4 ? 'eager' : 'lazy'}
+                    fetchPriority={index < 4 ? 'high' : 'auto'}
                     decoding="async"
                     width={300}
                     height={200}

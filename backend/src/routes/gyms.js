@@ -51,13 +51,14 @@ router.get('/place-photo', async (req, res) => {
 
 // GET /api/gyms/ai-photo - Dynamic AI preview photograph generator when real gym photos are unavailable
 router.get('/ai-photo', async (req, res) => {
-  const { gymId, name, city, category } = req.query;
+  const { gymId, name, city, category, live } = req.query;
   try {
     const result = await generateAiGymPhoto({
       gymId: typeof gymId === 'string' ? gymId : 'default',
       name: typeof name === 'string' ? name : 'Fitness Club',
       city: typeof city === 'string' ? city : 'Jaipur',
       category: typeof category === 'string' ? category : 'WORKOUT_AREA',
+      live: live === '1' || live === 'true',
     });
 
     if (result.type === 'buffer' && result.buffer) {
@@ -74,15 +75,52 @@ router.get('/ai-photo', async (req, res) => {
   }
 });
 
+// GET /api/gyms/:id/media/:field - Serves stored base64 coverImage/logo as cacheable binary HTTP image
+// Eliminates 200KB+ inline base64 blobs from /api/gyms discovery JSON responses.
+router.get('/:id/media/:field', async (req, res) => {
+  const { id, field } = req.params;
+  if (field !== 'coverImage' && field !== 'logo') {
+    return res.status(400).json({ error: 'Unsupported media field.' });
+  }
+
+  try {
+    const gym = await prisma.gym.findUnique({
+      where: { id },
+      select: { coverImage: true, logo: true },
+    });
+    const rawVal = gym?.[field];
+    if (!rawVal) {
+      return res.status(404).json({ error: 'Media not found.' });
+    }
+
+    if (rawVal.startsWith('data:image/')) {
+      const match = /^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/.exec(rawVal);
+      if (!match) {
+        return res.status(422).json({ error: 'Invalid base64 image payload.' });
+      }
+      const buffer = Buffer.from(match[2], 'base64');
+      res.setHeader('Content-Type', match[1]);
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      return res.send(buffer);
+    }
+
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    return res.redirect(302, rawVal);
+  } catch (error) {
+    return res.status(500).json({ error: 'Failed to serve gym media.' });
+  }
+});
+
 // GET /api/gyms - Discovery listing with optional query filters
 router.get('/', async (req, res) => {
-  const { search, city, facility, minPrice, maxPrice, rating, isApproved, status } = req.query;
+  const { search, city, facility, minPrice, maxPrice, rating, isApproved, status, limit } = req.query;
+  const parsedLimit = limit ? Math.max(1, parseInt(limit, 10) || 0) : 0;
 
   // Check cache for public default discovery queries (sub-5ms response)
   const isPublicDefault = !search && !city && !facility && !minPrice && !maxPrice && !rating && !isApproved && !status && !req.headers['authorization'];
   if (isPublicDefault && gymsCache.discovery && Date.now() < gymsCache.discoveryExpiresAt) {
     res.setHeader('X-Cache', 'HIT');
-    return res.json(gymsCache.discovery);
+    return res.json(parsedLimit > 0 ? gymsCache.discovery.slice(0, parsedLimit) : gymsCache.discovery);
   }
 
   // Build prisma query options
@@ -223,9 +261,13 @@ router.get('/', async (req, res) => {
 
       const placesData = placesResults[index]?.status === 'fulfilled' ? placesResults[index].value : null;
       const gallery = buildUnifiedGymGallery(gym, placesData);
+      const fastLogoUrl = gym.logo?.startsWith('data:image/')
+        ? `/api/gyms/${encodeURIComponent(gym.id)}/media/logo`
+        : gym.logo;
 
       return {
         ...gym,
+        logo: fastLogoUrl,
         coverImage: gallery.primaryPhoto,
         primaryPhoto: gallery.primaryPhoto,
         photoCount: gallery.photoCount,
@@ -275,7 +317,7 @@ router.get('/', async (req, res) => {
       res.setHeader('X-Cache', 'MISS');
     }
 
-    return res.json(filteredGyms);
+    return res.json(parsedLimit > 0 ? filteredGyms.slice(0, parsedLimit) : filteredGyms);
   } catch (error) {
     console.error('Fetch gyms error:', error);
     return res.status(500).json({ error: 'Failed to search gyms.' });
@@ -387,6 +429,9 @@ router.get('/:id', async (req, res) => {
 
     const enrichedGym = {
       ...gym,
+      logo: gym.logo?.startsWith('data:image/')
+        ? `/api/gyms/${encodeURIComponent(gym.id)}/media/logo`
+        : gym.logo,
       coverImage: gallery.primaryPhoto,
       primaryPhoto: gallery.primaryPhoto,
       photoCount: gallery.photoCount,
