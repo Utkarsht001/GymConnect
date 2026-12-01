@@ -360,4 +360,7 @@ button, input, select, textarea {
   .form-row {
     grid-template-columns: 1fr;
   }
+  .main-content-viewport {
+    padding-bottom: 88px;
+  }
 }

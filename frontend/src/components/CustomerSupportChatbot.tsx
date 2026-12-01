@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import {
   Bot,
@@ -85,6 +86,9 @@ interface SavedDietRecord {
 
 export const CustomerSupportChatbot: React.FC = () => {
   const { user, apiFetch } = useAuth();
+  const location = useLocation();
+  const isDiscoveryRoute = location.pathname === '/gyms' || location.pathname === '/gym-near-me';
+  const isChatRoute = location.pathname.startsWith('/chat');
 
   // Widget States
   const [isOpen, setIsOpen] = useState(false);
@@ -477,7 +481,9 @@ export const CustomerSupportChatbot: React.FC = () => {
   };
 
   return (
-    <div className={`chatbot-widget-container ${isExpanded ? 'expanded-mode' : ''}`}>
+    <div
+      className={`chatbot-widget-container ${isExpanded ? 'expanded-mode' : ''} ${isOpen ? 'is-open-panel' : ''} ${isDiscoveryRoute ? 'has-double-footer' : ''} ${isChatRoute ? 'on-chat-route' : ''}`}
+    >
       {/* Floating Toggle Button */}
       {!isOpen && (
         <button
@@ -2049,15 +2055,43 @@ export const CustomerSupportChatbot: React.FC = () => {
           margin-top: 1rem;
         }
 
-        @media (max-width: 480px) {
+        @media (max-width: 768px) {
           .chatbot-widget-container {
-            bottom: 12px;
+            bottom: 76px;
             right: 12px;
+            left: auto;
+          }
+          .chatbot-widget-container.has-double-footer {
+            bottom: 122px;
+          }
+          .chatbot-widget-container.on-chat-route:not(.is-open-panel) {
+            bottom: 126px;
+          }
+          .chatbot-trigger-btn {
+            padding: 0.52rem 0.9rem;
+            font-size: 0.78rem;
+            gap: 0.42rem;
+            box-shadow: 0 6px 20px rgba(0, 255, 204, 0.3);
+          }
+          .chatbot-widget-container.is-open-panel {
             left: 12px;
+            right: 12px;
+            bottom: 76px;
           }
           .chatbot-window-panel {
             width: 100% !important;
-            height: 82vh !important;
+            height: min(540px, calc(100vh - 156px)) !important;
+            max-height: calc(100vh - 156px) !important;
+          }
+        }
+
+        @media (max-width: 480px) {
+          .chatbot-widget-container:not(.is-open-panel) {
+            right: 10px;
+            left: auto;
+          }
+          .badge-ai-chip {
+            display: none;
           }
           .form-grid-3, .form-grid-2 {
             grid-template-columns: 1fr;

@@ -390,12 +390,14 @@ export const Navbar: React.FC = () => {
           height: 64px;
           z-index: 1000;
           border-top: 1px solid var(--border-color);
-          grid-template-columns: repeat(5, 1fr);
+          justify-content: space-around;
           align-items: center;
-          justify-items: center;
+          background: rgba(11, 13, 16, 0.96);
+          backdrop-filter: blur(14px);
         }
 
         .mobile-nav-item {
+          flex: 1;
           display: flex;
           flex-direction: column;
           align-items: center;
@@ -423,7 +425,7 @@ export const Navbar: React.FC = () => {
             display: none;
           }
           .mobile-bottom-nav {
-            display: grid;
+            display: flex;
           }
         }
       `}</style>
