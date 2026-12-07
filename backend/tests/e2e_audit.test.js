@@ -220,6 +220,20 @@ describe('GymConnect Full E2E Audit, RBAC, Cache & Commerce Suite', { timeout: 6
     const freshList = await (await fetch(`${baseUrl}/api/products`)).json();
     const updatedInList = freshList.find((p) => p.id === productA.id);
     assert.strictEqual(updatedInList.isPromoted, true, 'Cache must be invalidated after admin promote');
+
+    // Remove promotion via admin and verify immediate unpromote in cache
+    const unpromoRes = await fetch(`${baseUrl}/api/products/admin/${productA.id}/promote`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ isPromoted: false, isFeatured: false })
+    });
+    assert.strictEqual(unpromoRes.status, 200);
+    const unpromoBody = await unpromoRes.json();
+    assert.strictEqual(unpromoBody.product.isPromoted, false);
+
+    const freshList2 = await (await fetch(`${baseUrl}/api/products`)).json();
+    const updatedInList2 = freshList2.find((p) => p.id === productA.id);
+    assert.strictEqual(updatedInList2.isPromoted, false, 'Cache must be invalidated after removing promotion');
   });
 
   it('2. Atomic store cart add (auto-create cart), checkout, stock decrement, and safe owner status guard', async () => {

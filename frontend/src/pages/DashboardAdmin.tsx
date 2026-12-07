@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { SEO } from '../components/SEO';
 import { Shield, Check, X, Users, Dumbbell, Trash2, UserCheck, AlertTriangle, Briefcase, MessageSquare, Settings, Eye, Loader2 } from 'lucide-react';
 import { useCurrency } from '../context/CurrencyContext';
+import { resolveGymPhotoUrl } from '../utils/mediaUrl';
 
 import { ImageInput } from '../components/ImageInput';
 
@@ -75,7 +76,7 @@ interface SubscriptionPaymentRecord {
 }
 
 export const DashboardAdmin: React.FC = () => {
-  const { user, apiFetch } = useAuth();
+  const { user, loading: authLoading, apiFetch } = useAuth();
   const { formatPrice } = useCurrency();
   const navigate = useNavigate();
 
@@ -96,6 +97,8 @@ export const DashboardAdmin: React.FC = () => {
   const [subPayments, setSubPayments] = useState<SubscriptionPaymentRecord[]>([]);
   const [productsList, setProductsList] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [promotingProductId, setPromotingProductId] = useState<string | null>(null);
+  const [promoFeedback, setPromoFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Platform Payout Settings
   const [adminUpiId, setAdminUpiId] = useState('');
@@ -107,8 +110,10 @@ export const DashboardAdmin: React.FC = () => {
   const [listingFee, setListingFee] = useState<number>(999);
   const [isSavingSettings, setIsSavingSettings] = useState(false);
 
-  const fetchAdminData = async () => {
-    setLoading(true);
+  const fetchAdminData = async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+    }
     try {
       // Parallelize all admin queries concurrently with Promise.allSettled
       const [gymsRes, usersRes, complaintsRes, settingsRes, paymentsRes, prodsRes] = await Promise.allSettled([
@@ -150,11 +155,14 @@ export const DashboardAdmin: React.FC = () => {
     } catch (err) {
       console.error('Failed to load admin dashboard records');
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
   };
 
   useEffect(() => {
+    if (authLoading) return;
     if (!user) {
       navigate('/login');
       return;
@@ -163,8 +171,8 @@ export const DashboardAdmin: React.FC = () => {
       navigate('/');
       return;
     }
-    fetchAdminData();
-  }, [user]);
+    fetchAdminData(false);
+  }, [user?.id, user?.role, authLoading]);
 
   // Actions: Gyms Approval Workflow
   const handleApproveGym = async (gymId: string, gymName: string) => {
@@ -175,7 +183,7 @@ export const DashboardAdmin: React.FC = () => {
       await apiFetch(`/api/gyms/${gymId}/approve`, { method: 'PUT' });
       alert(`Gym "${gymName}" approved successfully!`);
       if (viewingGym?.id === gymId) setViewingGym(null);
-      fetchAdminData();
+      fetchAdminData(true);
     } catch (err: any) {
       alert(err.message || 'Approval failed.');
     }
@@ -205,7 +213,7 @@ export const DashboardAdmin: React.FC = () => {
       setRejectingGym(null);
       setRejectionReasonInput('');
       if (viewingGym?.id === rejectingGym.id) setViewingGym(null);
-      fetchAdminData();
+      fetchAdminData(true);
     } catch (err: any) {
       alert(err.message || 'Failed to reject gym.');
     } finally {
@@ -221,7 +229,7 @@ export const DashboardAdmin: React.FC = () => {
       await apiFetch(`/api/gyms/admin/${gymId}`, { method: 'DELETE' });
       alert(`Gym "${gymName}" deleted successfully.`);
       if (viewingGym?.id === gymId) setViewingGym(null);
-      fetchAdminData();
+      fetchAdminData(true);
     } catch (err: any) {
       alert(err.message || 'Failed to remove gym.');
     }
@@ -232,7 +240,7 @@ export const DashboardAdmin: React.FC = () => {
     try {
       await apiFetch(`/api/auth/admin/users/${userId}/approve`, { method: 'PUT' });
       alert('User / Employee account approved!');
-      fetchAdminData();
+      fetchAdminData(true);
     } catch (err: any) {
       alert(err.message || 'Approval failed.');
     }
@@ -245,7 +253,7 @@ export const DashboardAdmin: React.FC = () => {
     try {
       await apiFetch(`/api/auth/admin/users/${userId}`, { method: 'DELETE' });
       alert(`User account "${userName}" removed.`);
-      fetchAdminData();
+      fetchAdminData(true);
     } catch (err: any) {
       alert(err.message || 'Failed to delete user.');
     }
@@ -258,7 +266,7 @@ export const DashboardAdmin: React.FC = () => {
         body: JSON.stringify({ salary })
       });
       alert(`Employee monthly salary updated to ₹${salary}`);
-      fetchAdminData();
+      fetchAdminData(true);
     } catch (err: any) {
       alert(err.message || 'Failed to update salary.');
     }
@@ -279,7 +287,7 @@ export const DashboardAdmin: React.FC = () => {
         body: JSON.stringify({ trialMonths: newMonths })
       });
       alert(`Updated gym trial duration to ${newMonths} months.`);
-      fetchAdminData();
+      fetchAdminData(true);
     } catch (err: any) {
       alert(err.message || 'Failed to update trial months.');
     }
@@ -293,7 +301,7 @@ export const DashboardAdmin: React.FC = () => {
         body: JSON.stringify({ status: newStatus })
       });
       alert(`Complaint status updated to ${newStatus}`);
-      fetchAdminData();
+      fetchAdminData(true);
     } catch (err: any) {
       alert(err.message || 'Failed to update complaint.');
     }
@@ -317,7 +325,7 @@ export const DashboardAdmin: React.FC = () => {
         })
       });
       alert('Platform Admin payment settings saved successfully!');
-      fetchAdminData();
+      fetchAdminData(true);
     } catch (err: any) {
       alert(err.message || 'Failed to save platform payment settings.');
     } finally {
@@ -348,7 +356,7 @@ export const DashboardAdmin: React.FC = () => {
         })
       });
       alert('Gym priority rank and promotion settings updated successfully!');
-      fetchAdminData();
+      fetchAdminData(true);
     } catch (err: any) {
       alert(err.message || 'Failed to update priority settings.');
     }
@@ -365,27 +373,50 @@ export const DashboardAdmin: React.FC = () => {
         body: JSON.stringify({ status })
       });
       alert(`Subscription payment ${status.toLowerCase()} successfully!`);
-      fetchAdminData();
+      fetchAdminData(true);
     } catch (err: any) {
       alert(err.message || 'Failed to verify payment.');
     }
   };
 
-  // Actions: Product Promotion Controls
-  const handleToggleProductPromote = async (productId: string) => {
-    const togglePromoted = window.confirm(`Promote this product to Featured Store Banner?\n\nClick OK for PROMOTED YES, Cancel for NO.`);
+  // Actions: Product Promotion Controls (instant, popup-free, zero full-page reload)
+  const handleToggleProductPromote = async (product: any, targetPromoted: boolean) => {
+    if (promotingProductId === product.id) return;
+    setPromotingProductId(product.id);
+    setPromoFeedback(null);
+
     try {
-      await apiFetch(`/api/products/admin/${productId}/promote`, {
+      const res = await apiFetch(`/api/products/admin/${product.id}/promote`, {
         method: 'PUT',
         body: JSON.stringify({
-          isPromoted: togglePromoted,
-          isFeatured: togglePromoted
+          isPromoted: targetPromoted,
+          isFeatured: targetPromoted
         })
       });
-      alert('Product promotion status updated successfully!');
-      fetchAdminData();
+
+      const updatedIsPromoted = res?.product?.isPromoted ?? targetPromoted;
+      const updatedIsFeatured = res?.product?.isFeatured ?? targetPromoted;
+
+      setProductsList(prev =>
+        prev.map(p =>
+          p.id === product.id
+            ? { ...p, isPromoted: updatedIsPromoted, isFeatured: updatedIsFeatured }
+            : p
+        )
+      );
+      setPromoFeedback({
+        type: 'success',
+        text: updatedIsPromoted
+          ? `"${product.name}" is now marked as Promoted Ad.`
+          : `Promotion removed from "${product.name}".`
+      });
     } catch (err: any) {
-      alert(err.message || 'Failed to update product promotion.');
+      setPromoFeedback({
+        type: 'error',
+        text: err.message || 'Failed to update product promotion.'
+      });
+    } finally {
+      setPromotingProductId(null);
     }
   };
 
@@ -1017,9 +1048,38 @@ export const DashboardAdmin: React.FC = () => {
       {adminTab === 'promotions' && (
         <section className="dashboard-block-panel glass-panel" style={{ marginTop: '1.5rem' }}>
           <h2>🔥 Store Products & Sponsored Promotions ({productsList.length})</h2>
-          <p className="text-secondary" style={{ marginBottom: '1.5rem', fontSize: '0.85rem' }}>
+          <p className="text-secondary" style={{ marginBottom: '1rem', fontSize: '0.85rem' }}>
             Promote products from any gym store to display with special "Featured/Promoted" badges across customer pages.
           </p>
+
+          {promoFeedback && (
+            <div
+              role="status"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '0.75rem',
+                padding: '0.7rem 1rem',
+                borderRadius: '8px',
+                marginBottom: '1rem',
+                background: promoFeedback.type === 'success' ? 'rgba(0, 255, 204, 0.12)' : 'rgba(255, 77, 79, 0.14)',
+                border: `1px solid ${promoFeedback.type === 'success' ? 'rgba(0, 255, 204, 0.45)' : 'rgba(255, 77, 79, 0.45)'}`,
+                color: promoFeedback.type === 'success' ? '#00ffcc' : '#ff6b6b',
+                fontSize: '0.85rem'
+              }}
+            >
+              <span>{promoFeedback.text}</span>
+              <button
+                type="button"
+                onClick={() => setPromoFeedback(null)}
+                style={{ background: 'transparent', border: 'none', color: 'inherit', cursor: 'pointer', display: 'flex' }}
+                aria-label="Dismiss promotion notice"
+              >
+                <X size={14} />
+              </button>
+            </div>
+          )}
 
           <div className="table-wrapper">
             <table className="overview-data-table">
@@ -1034,37 +1094,47 @@ export const DashboardAdmin: React.FC = () => {
                 </tr>
               </thead>
               <tbody>
-                {productsList.map(prod => (
-                  <tr key={prod.id}>
-                    <td>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                        <img src={prod.image} alt={`${prod.name} product photo`} width={40} height={40} loading="lazy" decoding="async" style={{ width: '40px', height: '40px', borderRadius: '6px', objectFit: 'cover' }} />
-                        <b>{prod.name}</b>
-                      </div>
-                    </td>
-                    <td>{prod.gym?.name} ({prod.gym?.city})</td>
-                    <td><b>₹{prod.price}</b></td>
-                    <td><span className="badge badge-primary">{prod.category}</span></td>
-                    <td>
-                      {prod.isPromoted ? (
-                        <span className="badge" style={{ background: 'rgba(255, 183, 3, 0.2)', color: '#ffb703', border: '1px solid #ffb703' }}>
-                          🔥 Promoted Ad
-                        </span>
-                      ) : (
-                        <span className="text-muted" style={{ fontSize: '0.8rem' }}>Standard Listing</span>
-                      )}
-                    </td>
-                    <td>
-                      <button
-                        onClick={() => handleToggleProductPromote(prod.id)}
-                        className="btn-secondary"
-                        style={{ fontSize: '0.75rem', padding: '0.3rem 0.6rem', borderColor: prod.isPromoted ? '#ffb703' : undefined, color: prod.isPromoted ? '#ffb703' : undefined }}
-                      >
-                        {prod.isPromoted ? 'Remove Promotion' : '🔥 Promote Product'}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                {productsList.map(prod => {
+                  const isUpdatingThis = promotingProductId === prod.id;
+                  const imgSrc = resolveGymPhotoUrl(prod.image, 120) || 'https://images.unsplash.com/photo-1584735935682-2f2b69dff9d2?auto=format&fit=crop&w=120&q=75&fm=webp';
+                  return (
+                    <tr key={prod.id}>
+                      <td>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                          <img src={imgSrc} alt={`${prod.name} product photo`} width={40} height={40} loading="lazy" decoding="async" style={{ width: '40px', height: '40px', borderRadius: '6px', objectFit: 'cover' }} />
+                          <b>{prod.name}</b>
+                        </div>
+                      </td>
+                      <td>{prod.gym?.name} ({prod.gym?.city})</td>
+                      <td><b>₹{prod.price}</b></td>
+                      <td><span className="badge badge-primary">{prod.category}</span></td>
+                      <td>
+                        {prod.isPromoted ? (
+                          <span className="badge" style={{ background: 'rgba(255, 183, 3, 0.2)', color: '#ffb703', border: '1px solid #ffb703' }}>
+                            🔥 Promoted Ad
+                          </span>
+                        ) : (
+                          <span className="text-muted" style={{ fontSize: '0.8rem' }}>Standard Listing</span>
+                        )}
+                      </td>
+                      <td>
+                        <button
+                          type="button"
+                          disabled={isUpdatingThis}
+                          onClick={() => handleToggleProductPromote(prod, !prod.isPromoted)}
+                          className="btn-secondary"
+                          style={{ fontSize: '0.75rem', padding: '0.35rem 0.7rem', borderColor: prod.isPromoted ? '#ffb703' : '#00ffcc', color: prod.isPromoted ? '#ffb703' : '#00ffcc', opacity: isUpdatingThis ? 0.65 : 1 }}
+                        >
+                          {isUpdatingThis
+                            ? 'Updating...'
+                            : prod.isPromoted
+                            ? 'Remove Promotion'
+                            : '🔥 Promote Product'}
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
