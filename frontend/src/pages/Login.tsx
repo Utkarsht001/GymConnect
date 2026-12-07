@@ -5,7 +5,7 @@ import { SEO } from '../components/SEO';
 import { Dumbbell, Mail, Lock, User, Phone, ArrowRight, KeyRound, X, CheckCircle } from 'lucide-react';
 
 export const Login: React.FC = () => {
-  const { user, login, apiFetch } = useAuth();
+  const { user, login, sessionError, clearSessionError, apiFetch } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
@@ -43,19 +43,25 @@ export const Login: React.FC = () => {
     }
   }, [searchParams]);
 
-  // Already logged in redirect
+  // Already logged in redirect (honor safe ?redirect=/path back to chat/checkout)
   useEffect(() => {
     if (user) {
+      const redirectParam = searchParams.get('redirect');
+      if (redirectParam && redirectParam.startsWith('/') && !redirectParam.startsWith('//')) {
+        navigate(redirectParam);
+        return;
+      }
       if (user.role === 'ADMIN') navigate('/dashboard/admin');
       else if (user.role === 'EMPLOYEE') navigate('/dashboard/employee');
       else if (user.role === 'GYM_OWNER') navigate('/dashboard/owner');
       else navigate('/dashboard/customer');
     }
-  }, [user]);
+  }, [user, navigate, searchParams]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
+    clearSessionError();
 
     const cleanInput = emailOrPhone.trim();
     if (!cleanInput) {
@@ -209,9 +215,9 @@ export const Login: React.FC = () => {
           </button>
         </div>
 
-        {errorMsg && (
+        {(errorMsg || sessionError) && (
           <div className="error-alert-bar" role="alert" style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem', alignItems: 'center' }}>
-            <span>{errorMsg}</span>
+            <span>{errorMsg || sessionError}</span>
           </div>
         )}
 

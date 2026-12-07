@@ -14,9 +14,10 @@ export const getJwtSecret = () => {
 
 export const verifyToken = (req, res, next) => {
   const authHeader = req.headers['authorization'];
-  const token = authHeader && authHeader.split(' ')[1]; // Expect Bearer <token>
+  const rawToken = authHeader && authHeader.split(' ')[1]; // Expect Bearer <token>
+  const token = rawToken ? rawToken.trim().replace(/^"|"$/g, '') : '';
 
-  if (!token) {
+  if (!token || token === 'null' || token === 'undefined') {
     return res.status(401).json({ error: 'Access denied. No token provided.' });
   }
 

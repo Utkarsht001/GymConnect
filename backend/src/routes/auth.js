@@ -582,7 +582,14 @@ router.get('/me', verifyToken, async (req, res) => {
         }
       : user.gym;
 
-    return res.json({ ...user, gym: sanitizedGym });
+    // Sliding session renewal: issue a fresh 7-day JWT when active users validate their session
+    const refreshedToken = jwt.sign(
+      { id: user.id, email: user.email, role: user.role, name: user.name },
+      getJwtSecret(),
+      { expiresIn: '7d' }
+    );
+
+    return res.json({ ...user, gym: sanitizedGym, refreshedToken });
   } catch (error) {
     console.error('Me route error:', error);
     return res.status(500).json({ error: 'Internal server error.' });

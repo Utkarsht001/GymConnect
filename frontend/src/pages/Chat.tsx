@@ -42,7 +42,7 @@ interface Message {
 }
 
 export const Chat: React.FC = () => {
-  const { user, token, apiFetch } = useAuth();
+  const { user, token, loading: authLoading, sessionError, apiFetch } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -292,6 +292,10 @@ export const Chat: React.FC = () => {
       }
     });
 
+    socket.on('message_error', ({ error }: { error?: string }) => {
+      if (error) setSendError(error);
+    });
+
     return () => {
       socket.disconnect();
       socketRef.current = null;
@@ -432,14 +436,31 @@ export const Chat: React.FC = () => {
     return nameMatch || gymMatch || msgMatch;
   });
 
-  if (!user) {
+  if (authLoading) {
     return (
-      <div className="chat-page-container container text-center flex-center" style={{ height: '70vh' }}>
-        <SEO title="Access Denied - Chat" canonicalPath="/chat" noindex={true} />
+      <div className="chat-page-container container flex-center" style={{ height: '70vh' }}>
+        <Loader2 size={36} className="animate-spin text-primary" />
+      </div>
+    );
+  }
+
+  if (!user) {
+    const redirectTarget = encodeURIComponent(`${location.pathname}${location.search}`);
+    return (
+      <div className="chat-page-container container text-center flex-center" style={{ height: '70vh', flexDirection: 'column', gap: '0.75rem' }}>
+        <SEO title="Sign In Required - Chat" canonicalPath="/chat" noindex={true} />
         <MessageSquare size={64} className="text-muted" aria-hidden="true" />
-        <h2>Access Denied</h2>
-        <p>Please log in to chat with gym owners or members.</p>
-        <button onClick={() => navigate('/login')} className="glow-btn" aria-label="Go to login page">Login Page</button>
+        <h2>{sessionError ? 'Session Expired' : 'Sign In Required'}</h2>
+        <p style={{ maxWidth: '400px', color: 'var(--text-secondary)' }}>
+          {sessionError || 'Please sign in to chat with gym owners or members.'}
+        </p>
+        <button
+          onClick={() => navigate(`/login?redirect=${redirectTarget}`)}
+          className="glow-btn"
+          aria-label="Go to login page"
+        >
+          Sign In Again
+        </button>
       </div>
     );
   }
@@ -697,11 +718,23 @@ export const Chat: React.FC = () => {
 
               {/* Error feedback if sending failed */}
               {sendError && (
-                <div className="chat-error-bar" role="alert">
+                <div className="chat-error-bar" role="alert" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem' }}>
                   <span>⚠️ {sendError}</span>
-                  <button type="button" onClick={() => setSendError(null)} className="clear-attachment-btn">
-                    <X size={14} />
-                  </button>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    {/token|expired|sign in/i.test(sendError) && (
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/login?redirect=${encodeURIComponent(`${location.pathname}${location.search}`)}`)}
+                        className="glow-btn"
+                        style={{ padding: '0.25rem 0.65rem', fontSize: '0.75rem' }}
+                      >
+                        Sign In Again
+                      </button>
+                    )}
+                    <button type="button" onClick={() => setSendError(null)} className="clear-attachment-btn" aria-label="Dismiss error">
+                      <X size={14} />
+                    </button>
+                  </div>
                 </div>
               )}
 

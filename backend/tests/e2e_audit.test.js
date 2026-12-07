@@ -418,4 +418,28 @@ describe('GymConnect Full E2E Audit, RBAC, Cache & Commerce Suite', { timeout: 6
     assert.strictEqual(delRes.status, 200);
     reviewA = null;
   });
+
+  it('7. Session validation issues sliding refreshedToken and rejects literal null/undefined Bearer tokens cleanly', async () => {
+    const nullRes = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: { Authorization: 'Bearer null' }
+    });
+    assert.strictEqual(nullRes.status, 401);
+
+    const undefRes = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: { Authorization: 'Bearer undefined' }
+    });
+    assert.strictEqual(undefRes.status, 401);
+
+    const meRes = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: { Authorization: `Bearer ${customerToken}` }
+    });
+    assert.strictEqual(meRes.status, 200);
+    const meBody = await meRes.json();
+    assert.ok(typeof meBody.refreshedToken === 'string' && meBody.refreshedToken.split('.').length === 3, 'Should return a sliding refreshedToken');
+
+    const chatWithRefreshed = await fetch(`${baseUrl}/api/messages/conversations`, {
+      headers: { Authorization: `Bearer ${meBody.refreshedToken}` }
+    });
+    assert.strictEqual(chatWithRefreshed.status, 200);
+  });
 });
