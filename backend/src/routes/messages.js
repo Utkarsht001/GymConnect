@@ -1,6 +1,6 @@
 import express from 'express';
 import prisma from '../prisma.js';
-import { verifyToken } from '../middleware/auth.js';
+import { verifyToken, requireRole } from '../middleware/auth.js';
 
 const router = express.Router();
 
@@ -292,7 +292,7 @@ router.post('/', verifyToken, async (req, res) => {
 });
 
 // GET /api/messages/escalations - Fetch 2-day unreplied gym owner messages escalated to Admin & Support Employees
-router.get('/escalations', verifyToken, async (req, res) => {
+router.get('/escalations', verifyToken, requireRole(['ADMIN', 'EMPLOYEE']), async (req, res) => {
   try {
     const twoDaysAgo = new Date(Date.now() - 48 * 60 * 60 * 1000);
 
@@ -310,21 +310,40 @@ router.get('/escalations', verifyToken, async (req, res) => {
       orderBy: { createdAt: 'desc' }
     });
 
-    // Filter to only those where the GYM_OWNER hasn't replied yet
-    const escalatedList = [];
-    for (const msg of unrepliedCustomerMessages) {
-      const ownerReplyCount = await prisma.message.count({
-        where: {
-          senderId: msg.receiverId,
-          receiverId: msg.senderId,
-          createdAt: { gte: msg.createdAt }
-        }
-      });
+    if (unrepliedCustomerMessages.length === 0) {
+      return res.json([]);
+    }
 
-      if (ownerReplyCount === 0) {
-        escalatedList.push(msg);
+    // Batch-fetch owner replies to avoid N+1 database queries
+    const ownerIds = [...new Set(unrepliedCustomerMessages.map(m => m.receiverId))];
+    const customerIds = [...new Set(unrepliedCustomerMessages.map(m => m.senderId))];
+    const earliestCreatedAt = unrepliedCustomerMessages.reduce(
+      (min, m) => (m.createdAt < min ? m.createdAt : min),
+      unrepliedCustomerMessages[0].createdAt
+    );
+
+    const ownerReplies = await prisma.message.findMany({
+      where: {
+        senderId: { in: ownerIds },
+        receiverId: { in: customerIds },
+        createdAt: { gte: earliestCreatedAt }
+      },
+      select: { senderId: true, receiverId: true, createdAt: true }
+    });
+
+    const latestReplyByPair = new Map();
+    for (const r of ownerReplies) {
+      const key = `${r.senderId}:${r.receiverId}`;
+      const prev = latestReplyByPair.get(key);
+      if (!prev || r.createdAt > prev) {
+        latestReplyByPair.set(key, r.createdAt);
       }
     }
+
+    const escalatedList = unrepliedCustomerMessages.filter(msg => {
+      const latestReplyAt = latestReplyByPair.get(`${msg.receiverId}:${msg.senderId}`);
+      return !latestReplyAt || latestReplyAt < msg.createdAt;
+    });
 
     return res.json(escalatedList);
   } catch (error) {

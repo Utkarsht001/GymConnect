@@ -120,6 +120,7 @@ router.get('/', async (req, res) => {
   const isPublicDefault = !search && !city && !facility && !minPrice && !maxPrice && !rating && !isApproved && !status && !req.headers['authorization'];
   if (isPublicDefault && gymsCache.discovery && Date.now() < gymsCache.discoveryExpiresAt) {
     res.setHeader('X-Cache', 'HIT');
+    res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
     return res.json(parsedLimit > 0 ? gymsCache.discovery.slice(0, parsedLimit) : gymsCache.discovery);
   }
 
@@ -315,6 +316,7 @@ router.get('/', async (req, res) => {
       gymsCache.discovery = filteredGyms;
       gymsCache.discoveryExpiresAt = Date.now() + 60000;
       res.setHeader('X-Cache', 'MISS');
+      res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
     }
 
     return res.json(parsedLimit > 0 ? filteredGyms.slice(0, parsedLimit) : filteredGyms);

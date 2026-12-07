@@ -15,6 +15,7 @@ import {
 import {
   type GymPhotoItem,
   resolveGymPhotoUrl,
+  buildResponsiveSrcSet,
   buildGoogleMapsFallbackUrl,
   formatPhotoCategoryLabel,
   getStaticAiFallbackAsset,
@@ -211,9 +212,12 @@ export const GymPhotoGallery: React.FC<GymPhotoGalleryProps> = ({
             <>
               <div className="lightbox-stage">
                 <img
-                  src={resolveGymPhotoUrl(currentPhoto?.url) || ''}
+                  src={resolveGymPhotoUrl(currentPhoto?.url, 1200) || ''}
+                  srcSet={buildResponsiveSrcSet(currentPhoto?.url, [640, 960, 1280])}
+                  sizes="(max-width: 768px) 95vw, 960px"
                   alt={`${gymName} - ${formatPhotoCategoryLabel(currentPhoto?.category)}`}
                   className="lightbox-main-img"
+                  decoding="async"
                   onError={(e) => handleImgFallback(e, currentPhoto)}
                 />
                 {filteredPhotos.length > 1 && (
@@ -241,7 +245,7 @@ export const GymPhotoGallery: React.FC<GymPhotoGalleryProps> = ({
                       className={`gallery-thumb-btn ${idx === safeIndex ? 'active' : ''}`}
                       aria-label={`View photo ${idx + 1}`}
                     >
-                      <img src={resolveGymPhotoUrl(pic.thumbnailUrl || pic.url) || ''} alt="" loading="lazy" />
+                      <img src={resolveGymPhotoUrl(pic.thumbnailUrl || pic.url, 160) || ''} alt="" loading="lazy" decoding="async" />
                     </button>
                   ))}
                 </div>
@@ -325,9 +329,13 @@ export const GymPhotoGallery: React.FC<GymPhotoGalleryProps> = ({
           {/* Primary Carousel Stage */}
           <div className="carousel-main-stage">
             <img
-              src={resolveGymPhotoUrl(currentPhoto?.url) || ''}
+              src={resolveGymPhotoUrl(currentPhoto?.url, 960) || ''}
+              srcSet={buildResponsiveSrcSet(currentPhoto?.url, [480, 760, 1080])}
+              sizes="(max-width: 768px) 100vw, 760px"
               alt={`${gymName} - ${formatPhotoCategoryLabel(currentPhoto?.category)}`}
               className="carousel-stage-img"
+              decoding="async"
+              fetchPriority="high"
               onClick={() => setLightboxOpen(true)}
               onError={(e) => handleImgFallback(e, currentPhoto)}
             />

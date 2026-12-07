@@ -32,7 +32,7 @@ export function getBackendBaseUrl(): string {
  * (such as `/api/gyms/place-photo?...` or `/api/gyms/:id/media/...`) target the API origin,
  * and optimizes external Unsplash URLs to serve compressed WebP images.
  */
-export function resolveGymPhotoUrl(url?: string | null): string | null {
+export function resolveGymPhotoUrl(url?: string | null, targetWidth?: number): string | null {
   if (!url || typeof url !== 'string') return null;
   const trimmed = url.trim();
   if (!trimmed) return null;
@@ -41,15 +41,39 @@ export function resolveGymPhotoUrl(url?: string | null): string | null {
   }
   if (trimmed.includes('images.unsplash.com/')) {
     let optimized = trimmed;
+    if (targetWidth && targetWidth > 0) {
+      if (/[?&]w=\d+/.test(optimized)) {
+        optimized = optimized.replace(/([?&])w=\d+/, `$1w=${targetWidth}`);
+      } else {
+        optimized += `${optimized.includes('?') ? '&' : '?'}w=${targetWidth}`;
+      }
+    }
     if (!optimized.includes('fm=')) {
       optimized += `${optimized.includes('?') ? '&' : '?'}fm=webp`;
     }
     if (!optimized.includes('q=')) {
       optimized += '&q=75';
     }
+    if (!optimized.includes('auto=')) {
+      optimized += '&auto=format';
+    }
     return optimized;
   }
   return trimmed;
+}
+
+export function buildResponsiveSrcSet(
+  url?: string | null,
+  widths: number[] = [360, 640, 960]
+): string | undefined {
+  if (!url || !url.includes('images.unsplash.com/')) return undefined;
+  return widths
+    .map((w) => {
+      const sized = resolveGymPhotoUrl(url, w);
+      return sized ? `${sized} ${w}w` : null;
+    })
+    .filter(Boolean)
+    .join(', ');
 }
 
 export function buildGoogleMapsFallbackUrl(gym: {

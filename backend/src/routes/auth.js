@@ -570,7 +570,19 @@ router.get('/me', verifyToken, async (req, res) => {
       return res.status(404).json({ error: 'User not found.' });
     }
 
-    return res.json(user);
+    const sanitizedGym = user.gym
+      ? {
+          ...user.gym,
+          logo: user.gym.logo?.startsWith('data:image/')
+            ? `/api/gyms/${encodeURIComponent(user.gym.id)}/media/logo`
+            : user.gym.logo,
+          coverImage: user.gym.coverImage?.startsWith('data:image/')
+            ? `/api/gyms/${encodeURIComponent(user.gym.id)}/media/coverImage`
+            : user.gym.coverImage,
+        }
+      : user.gym;
+
+    return res.json({ ...user, gym: sanitizedGym });
   } catch (error) {
     console.error('Me route error:', error);
     return res.status(500).json({ error: 'Internal server error.' });
@@ -653,7 +665,7 @@ router.delete('/admin/users/:id', verifyToken, requireRole(['ADMIN']), async (re
 let platformListingFeeInRupees = 499;
 
 // ADMIN API: GET /api/auth/admin/settings - Fetch admin settings
-router.get('/admin/settings', verifyToken, async (req, res) => {
+router.get('/admin/settings', verifyToken, requireRole(['ADMIN']), async (req, res) => {
   return res.json({ listingFeeRupees: platformListingFeeInRupees });
 });
 

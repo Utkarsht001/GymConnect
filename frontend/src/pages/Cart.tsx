@@ -4,6 +4,7 @@ import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
 import { useCurrency } from '../context/CurrencyContext';
 import { SEO } from '../components/SEO';
+import { resolveGymPhotoUrl } from '../utils/mediaUrl';
 import { ShoppingCart, Trash2, MapPin, Phone, CreditCard, ChevronLeft } from 'lucide-react';
 
 export const Cart: React.FC = () => {
@@ -74,13 +75,13 @@ export const Cart: React.FC = () => {
           {cartItems.map(item => (
             <div key={item.id} className="cart-item-row glass-panel">
               <img 
-                src={item.product.image || 'https://images.unsplash.com/photo-1584735935682-2f2b69dff9d2?auto=format&fit=crop&w=150&q=75'} 
-                alt={`${item.product.name} product photo`} 
+                src={resolveGymPhotoUrl(item.product.image, 180) || 'https://images.unsplash.com/photo-1584735935682-2f2b69dff9d2?auto=format&fit=crop&w=180&q=75&fm=webp'} 
+                alt={`${item.product.name} product photo`}
                 className="cart-item-thumb" 
                 loading="lazy"
                 decoding="async"
-                width={64}
-                height={64}
+                width={84}
+                height={84}
               />
               
               <div className="cart-item-details">

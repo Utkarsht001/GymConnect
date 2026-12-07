@@ -143,6 +143,7 @@ router.delete('/:id', verifyToken, async (req, res) => {
     }
 
     await prisma.review.delete({ where: { id } });
+    invalidateGymsCache(review.gymId);
     return res.json({ message: 'Review deleted successfully.' });
   } catch (error) {
     return res.status(500).json({ error: 'Failed to delete review.' });

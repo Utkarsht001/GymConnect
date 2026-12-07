@@ -48,7 +48,7 @@ export const ImageInput: React.FC<ImageInputProps> = ({
     onChange(processed);
   };
 
-  const compressImage = (file: File, maxWidth = 1200, quality = 0.8): Promise<string> => {
+  const compressImage = (file: File, maxWidth = 960, quality = 0.78): Promise<string> => {
     return new Promise((resolve) => {
       const reader = new FileReader();
       reader.onload = (event) => {
@@ -69,7 +69,12 @@ export const ImageInput: React.FC<ImageInputProps> = ({
             return;
           }
           ctx.drawImage(img, 0, 0, width, height);
-          resolve(canvas.toDataURL('image/jpeg', quality));
+          const webpUrl = canvas.toDataURL('image/webp', quality);
+          if (webpUrl.startsWith('data:image/webp')) {
+            resolve(webpUrl);
+          } else {
+            resolve(canvas.toDataURL('image/jpeg', quality));
+          }
         };
         img.onerror = () => {
           resolve(event.target?.result as string);
@@ -88,7 +93,7 @@ export const ImageInput: React.FC<ImageInputProps> = ({
     if (!file) return;
 
     try {
-      const compressedDataUrl = await compressImage(file, 1200, 0.8);
+      const compressedDataUrl = await compressImage(file, 960, 0.78);
       if (compressedDataUrl) {
         onChange(compressedDataUrl);
       }

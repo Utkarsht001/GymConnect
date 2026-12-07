@@ -8,7 +8,7 @@
     "vercel-build": "prisma generate",
     "start": "node src/server.js",
     "dev": "nodemon src/server.js",
-    "test": "node --test tests/auth.test.js tests/ai.test.js tests/chat_approval.test.js",
+    "test": "node --test --test-concurrency=1 tests/auth.test.js tests/ai.test.js tests/chat_approval.test.js tests/photos_gallery.test.js tests/e2e_audit.test.js",
     "import-gyms": "node import_jaipur_gyms.js"
   },
   "dependencies": {

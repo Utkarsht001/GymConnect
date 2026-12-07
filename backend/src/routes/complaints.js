@@ -52,6 +52,17 @@ router.get('/', verifyToken, async (req, res) => {
     let where = {};
     if (role === 'CUSTOMER') {
       where.customerId = userId;
+    } else if (role === 'GYM_OWNER') {
+      const ownerGym = await prisma.gym.findUnique({
+        where: { ownerId: userId },
+        select: { id: true }
+      });
+      if (!ownerGym) {
+        return res.json([]);
+      }
+      where.gymId = ownerGym.id;
+    } else if (role !== 'ADMIN' && role !== 'EMPLOYEE') {
+      return res.status(403).json({ error: 'Access denied.' });
     }
 
     const complaints = await prisma.complaint.findMany({

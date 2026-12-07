@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { SEO } from '../components/SEO';
+import { resolveGymPhotoUrl } from '../utils/mediaUrl';
 import { Dumbbell, CreditCard, ShoppingBag, Heart, Calendar, Mail, MapPin, MessageSquare } from 'lucide-react';
 
 interface Subscription {
@@ -194,7 +195,7 @@ export const DashboardCustomer: React.FC = () => {
                 {activeSubs.map(sub => (
                   <article key={sub.id} className="sub-dashboard-card glass-card">
                     <img
-                      src={sub.gym.logo || 'https://images.unsplash.com/photo-1517838277536-f5f99be501cd?auto=format&fit=crop&w=80&q=75'}
+                      src={resolveGymPhotoUrl(sub.gym.logo, 96) || 'https://images.unsplash.com/photo-1517838277536-f5f99be501cd?auto=format&fit=crop&w=96&q=75&fm=webp'}
                       alt={`${sub.gym.name} brand logo`}
                       className="gym-logo-sub"
                       width={48}
@@ -266,7 +267,7 @@ export const DashboardCustomer: React.FC = () => {
                       {order.items.map(item => (
                         <div key={item.id} className="order-item-inline">
                           <img
-                            src={item.product.image || 'https://images.unsplash.com/photo-1584735935682-2f2b69dff9d2?auto=format&fit=crop&w=60&q=75'}
+                            src={resolveGymPhotoUrl(item.product.image, 80) || 'https://images.unsplash.com/photo-1584735935682-2f2b69dff9d2?auto=format&fit=crop&w=80&q=75&fm=webp'}
                             alt={`${item.product.name} product photo`}
                             width={36}
                             height={36}

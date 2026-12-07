@@ -21,6 +21,7 @@ router.get('/', async (req, res) => {
   const isPublicDefault = !search && !category && !gymId;
   if (isPublicDefault && productsCache.data && Date.now() < productsCache.expiresAt) {
     res.setHeader('X-Cache', 'HIT');
+    res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
     return res.json(productsCache.data);
   }
 
@@ -70,6 +71,7 @@ router.get('/', async (req, res) => {
       productsCache.data = products;
       productsCache.expiresAt = Date.now() + 60000; // 60s cache
       res.setHeader('X-Cache', 'MISS');
+      res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
     }
 
     return res.json(products);
@@ -158,14 +160,28 @@ router.put('/:id', verifyToken, requireRole(['GYM_OWNER']), async (req, res) => 
       return res.status(403).json({ error: 'Access denied. You do not own this product.' });
     }
 
+    const parsedPrice = price !== undefined && price !== null && price !== '' ? Number(price) : undefined;
+    const parsedDiscount = discount !== undefined && discount !== null && discount !== '' ? Number(discount) : undefined;
+    const parsedStock = stock !== undefined && stock !== null && stock !== '' ? parseInt(stock, 10) : undefined;
+
+    if (parsedPrice !== undefined && (!Number.isFinite(parsedPrice) || parsedPrice < 0)) {
+      return res.status(400).json({ error: 'Invalid product price.' });
+    }
+    if (parsedDiscount !== undefined && (!Number.isFinite(parsedDiscount) || parsedDiscount < 0 || parsedDiscount > 100)) {
+      return res.status(400).json({ error: 'Invalid discount percentage.' });
+    }
+    if (parsedStock !== undefined && (!Number.isFinite(parsedStock) || parsedStock < 0)) {
+      return res.status(400).json({ error: 'Invalid stock count.' });
+    }
+
     const updated = await prisma.product.update({
       where: { id },
       data: {
         name,
         description,
-        price: price ? parseFloat(price) : undefined,
-        discount: discount ? parseFloat(discount) : undefined,
-        stock: stock ? parseInt(stock) : undefined,
+        price: parsedPrice,
+        discount: parsedDiscount,
+        stock: parsedStock,
         image,
         category
       }
@@ -218,6 +234,8 @@ router.put('/admin/:id/promote', verifyToken, requireRole(['ADMIN']), async (req
         ...(isFeatured !== undefined && { isFeatured: Boolean(isFeatured) })
       }
     });
+
+    invalidateProductsCache();
 
     return res.json({ message: 'Product promotion status updated.', product: updated });
   } catch (error) {

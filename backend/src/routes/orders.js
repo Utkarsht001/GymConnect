@@ -1,6 +1,7 @@
 import express from 'express';
 import prisma from '../prisma.js';
 import { verifyToken, requireRole } from '../middleware/auth.js';
+import { invalidateProductsCache } from './products.js';
 
 const router = express.Router();
 
@@ -41,75 +42,81 @@ router.post('/', verifyToken, requireRole(['CUSTOMER']), async (req, res) => {
       totalPrice += itemPrice * item.quantity;
     }
 
-    // 3. Create the Order in a transaction-like sequence
-    const order = await prisma.order.create({
-      data: {
-        customerId: req.user.id,
-        address,
-        phone,
-        totalPrice,
-        status: 'PENDING',
-        items: {
-          create: cart.items.map(item => ({
-            productId: item.productId,
-            quantity: item.quantity,
-            pricePaid: item.product.price * (1 - item.product.discount / 100)
-          }))
-        }
-      },
-      include: {
-        items: {
-          include: {
-            product: true
-          }
+    // 3-5. Atomically verify stock, decrement inventory, create order, and clear cart inside transaction
+    const order = await prisma.$transaction(async (tx) => {
+      for (const item of cart.items) {
+        const decremented = await tx.product.updateMany({
+          where: { id: item.productId, stock: { gte: item.quantity } },
+          data: { stock: { decrement: item.quantity } }
+        });
+        if (decremented.count === 0) {
+          const err = new Error(`Insufficient stock for product: "${item.product.name}".`);
+          err.statusCode = 400;
+          throw err;
         }
       }
-    });
 
-    // 4. Update product stocks
-    for (const item of cart.items) {
-      await prisma.product.update({
-        where: { id: item.productId },
+      const createdOrder = await tx.order.create({
         data: {
-          stock: {
-            decrement: item.quantity
+          customerId: req.user.id,
+          address,
+          phone,
+          totalPrice,
+          status: 'PENDING',
+          items: {
+            create: cart.items.map(item => ({
+              productId: item.productId,
+              quantity: item.quantity,
+              pricePaid: item.product.price * (1 - item.product.discount / 100)
+            }))
+          }
+        },
+        include: {
+          items: {
+            include: {
+              product: true
+            }
           }
         }
       });
-    }
 
-    // 5. Clear cart items
-    await prisma.cartItem.deleteMany({
-      where: { cartId: cart.id }
+      await tx.cartItem.deleteMany({
+        where: { cartId: cart.id }
+      });
+
+      return createdOrder;
     });
 
-    // 6. Notify gym owners involved in the order
-    // Find unique gyms involved in this order
-    const gymIds = [...new Set(cart.items.map(item => item.product.gymId))];
-    for (const gid of gymIds) {
-      const gym = await prisma.gym.findUnique({ where: { id: gid } });
-      if (gym) {
-        await prisma.notification.create({
-          data: {
-            userId: gym.ownerId,
-            title: 'New Product Order Recieved!',
-            message: `Order #${order.id.substring(0, 8)} contains accessories from your store.`
-          }
-        });
-      }
-    }
+    invalidateProductsCache();
 
-    // Notify customer
-    await prisma.notification.create({
-      data: {
+    // 6. Batch notifications to gym owners & customer
+    const gymIds = [...new Set(cart.items.map(item => item.product.gymId))];
+    const gyms = gymIds.length > 0
+      ? await prisma.gym.findMany({ where: { id: { in: gymIds } }, select: { id: true, ownerId: true } })
+      : [];
+
+    const notifications = [
+      ...gyms.map(gym => ({
+        userId: gym.ownerId,
+        title: 'New Product Order Received!',
+        message: `Order #${order.id.substring(0, 8)} contains accessories from your store.`
+      })),
+      {
         userId: req.user.id,
         title: 'Order Placed Successfully!',
         message: `Your order for ₹${totalPrice.toFixed(2)} has been submitted. Status: PENDING.`
       }
-    });
+    ];
+
+    if (notifications.length > 0) {
+      await prisma.notification.createMany({ data: notifications });
+    }
 
     return res.status(201).json(order);
   } catch (error) {
+    if (error?.statusCode === 400) {
+      return res.status(400).json({ error: error.message });
+    }
     console.error('Checkout error:', error);
     return res.status(500).json({ error: 'Order processing checkout failed.' });
   }
@@ -235,6 +242,9 @@ router.put('/:id/status', verifyToken, requireRole(['GYM_OWNER', 'ADMIN']), asyn
     // Verify owner check: gym owner can only modify status if order contains their gym products
     if (req.user.role === 'GYM_OWNER') {
       const gym = await prisma.gym.findUnique({ where: { ownerId: req.user.id } });
+      if (!gym) {
+        return res.status(403).json({ error: 'Gym profile not found for this owner.' });
+      }
       const containsGymProduct = order.items.some(item => item.product.gymId === gym.id);
       if (!containsGymProduct) {
         return res.status(403).json({ error: 'Access denied. Order does not contain your gym products.' });
@@ -289,12 +299,20 @@ router.get('/cart', verifyToken, requireRole(['CUSTOMER']), async (req, res) => 
 // POST /api/orders/cart/add - Add to cart
 router.post('/cart/add', verifyToken, requireRole(['CUSTOMER']), async (req, res) => {
   const { productId, quantity } = req.body;
-  const qty = parseInt(quantity) || 1;
+  const qty = parseInt(quantity, 10) || 1;
+  if (!productId || qty <= 0) {
+    return res.status(400).json({ error: 'Valid productId and positive quantity are required.' });
+  }
 
   try {
-    const cart = await prisma.cart.findUnique({
+    let cart = await prisma.cart.findUnique({
       where: { userId: req.user.id }
     });
+    if (!cart) {
+      cart = await prisma.cart.create({
+        data: { userId: req.user.id }
+      });
+    }
 
     const product = await prisma.product.findUnique({
       where: { id: productId }
@@ -347,7 +365,7 @@ router.delete('/cart/item/:itemId', verifyToken, requireRole(['CUSTOMER']), asyn
       where: { id: itemId }
     });
 
-    if (!item || item.cartId !== cart.id) {
+    if (!cart || !item || item.cartId !== cart.id) {
       return res.status(404).json({ error: 'Cart item not found.' });
     }
 

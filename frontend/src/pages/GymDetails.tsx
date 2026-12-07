@@ -480,7 +480,7 @@ export const GymDetails: React.FC = () => {
                   {gym.paymentQrCode && (
                     <div style={{ textAlign: 'center', background: '#0b0d10', padding: '0.75rem', borderRadius: '10px', border: '1px solid var(--border-color)' }}>
                       <img 
-                        src={gym.paymentQrCode} 
+                        src={resolveGymPhotoUrl(gym.paymentQrCode, 320) || gym.paymentQrCode} 
                         alt={`${gym.name} official payment QR code`} 
                         style={{ width: '100%', maxHeight: '160px', objectFit: 'contain', borderRadius: '6px' }} 
                         loading="lazy"
@@ -520,7 +520,13 @@ export const GymDetails: React.FC = () => {
                     <h3 className="update-title">{upd.title}</h3>
                     <p className="update-body">{upd.description}</p>
                     {upd.imageUrl && (
-                      <img src={upd.imageUrl} alt="Update" className="update-media-img" />
+                      <img
+                        src={resolveGymPhotoUrl(upd.imageUrl, 800) || upd.imageUrl}
+                        alt={upd.title || 'Gym update photo'}
+                        className="update-media-img"
+                        loading="lazy"
+                        decoding="async"
+                      />
                     )}
                   </div>
                 ))}

@@ -92,12 +92,23 @@ router.get('/my', verifyToken, async (req, res) => {
         include: {
           plan: true,
           gym: {
-            select: { id: true, name: true, logo: true, address: true, city: true }
+            select: { id: true, ownerId: true, name: true, logo: true, address: true, city: true }
           }
         },
         orderBy: { createdAt: 'desc' }
       });
-      return res.json(subs);
+      const sanitizedSubs = subs.map((s) => ({
+        ...s,
+        gym: s.gym
+          ? {
+              ...s.gym,
+              logo: s.gym.logo?.startsWith('data:image/')
+                ? `/api/gyms/${encodeURIComponent(s.gym.id)}/media/logo`
+                : s.gym.logo,
+            }
+          : s.gym,
+      }));
+      return res.json(sanitizedSubs);
     } else if (req.user.role === 'GYM_OWNER') {
       // Gym owners get subscriptions for their gym
       const gym = await prisma.gym.findUnique({
